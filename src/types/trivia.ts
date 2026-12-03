@@ -1,0 +1,135 @@
+export type BuzzerStatus = 'LOCKED' | 'ARMED' | 'GAME_OVER';
+
+export type ClientRole = 'host' | 'player' | 'stage';
+
+export type TeamColorKey =
+  | 'amber'
+  | 'sky'
+  | 'emerald'
+  | 'rose'
+  | 'indigo'
+  | 'orange';
+
+export interface TeamMember {
+  clientId: string;
+  name: string;
+  connected: boolean;
+}
+
+export interface TeamState {
+  id: string;
+  name: string;
+  color: TeamColorKey;
+  score: number;
+  previousRank: number;
+  lastDelta: number;
+  members: TeamMember[];
+  roundStatus: 'idle' | 'correct' | 'wrong' | null;
+}
+
+export interface BuzzEntry {
+  teamId: string;
+  teamName: string;
+  playerName: string;
+  teamColor: TeamColorKey;
+  elapsedMs: number;
+  status: 'waiting' | 'answering' | 'wrong' | 'correct';
+}
+
+export interface ScoreLogItem {
+  id: string;
+  roundNumber: number;
+  teamId: string;
+  teamName: string;
+  delta: number;
+  reason: 'correct' | 'manual';
+  timestamp: number;
+}
+
+export interface RoomSnapshot {
+  roomCode: string;
+  title: string;
+  hostConnected: boolean;
+  status: BuzzerStatus;
+  roundNumber: number;
+  armedAt: number;
+  timerDurationSec: number;
+  timerEndsAt: number | null;
+  teams: TeamState[];
+  buzzQueue: BuzzEntry[];
+  history: ScoreLogItem[];
+  yourClientId: string;
+  yourTeamId: string | null;
+  yourRole: ClientRole;
+}
+
+export type ClientToServerMessage =
+  | {
+      type: 'join_room';
+      roomCode: string;
+      role: ClientRole;
+      clientId: string;
+      hostToken?: string;
+      playerName?: string;
+    }
+  | {
+      type: 'team:create';
+      teamName: string;
+      color: TeamColorKey;
+      playerName: string;
+    }
+  | {
+      type: 'team:join';
+      teamId: string;
+      playerName: string;
+    }
+  | {
+      type: 'player:buzz';
+    }
+  | {
+      type: 'host:arm_buzzers';
+    }
+  | {
+      type: 'host:lock_buzzers';
+    }
+  | {
+      type: 'host:clear_buzzers';
+    }
+  | {
+      type: 'host:judge_buzz';
+      teamId: string;
+      correct: boolean;
+    }
+  | {
+      type: 'host:set_timer';
+      timerDurationSec: number;
+    }
+  | {
+      type: 'host:adjust_score';
+      teamId: string;
+      delta: number;
+    }
+  | {
+      type: 'host:remove_team';
+      teamId: string;
+    }
+  | {
+      type: 'host:end_game';
+    }
+  | {
+      type: 'host:reset_game';
+    };
+
+export type ServerToClientMessage =
+  | {
+      type: 'room:state';
+      snapshot: RoomSnapshot;
+    }
+  | {
+      type: 'room:buzz_event';
+      entry: BuzzEntry;
+    }
+  | {
+      type: 'room:error';
+      message: string;
+    };

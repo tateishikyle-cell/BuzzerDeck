@@ -1,0 +1,6 @@
+{
+  "name": "BuzzDeck — Interactive Team Trivia",
+  "description": "Live interactive team trivia software with buzzer rounds, speed multiple choice, wagering, and real-time leaderboards.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
