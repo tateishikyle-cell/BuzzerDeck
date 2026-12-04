@@ -6,10 +6,7 @@ import {
   ExternalLink,
   Flag,
   Lock,
-  Megaphone,
   RotateCcw,
-  Send,
-  Trash2,
   Unlock,
   UserX,
   Users,
@@ -38,8 +35,8 @@ interface HostViewProps {
   onTogglePlayerMute: (clientId: string, muted: boolean) => void;
   onBanPlayer: (clientId: string) => void;
   onUnbanPlayer: (clientId: string) => void;
-  onSendMessage: (text: string) => void;
-  onClearMessages: () => void;
+  onSendDirectMessage: (targetTeamId: string, text: string) => void;
+  onClearDirectMessages: (targetTeamId?: string) => void;
   onEndGame: () => void;
   onResetGame: () => void;
 }
@@ -59,14 +56,13 @@ export const HostView: React.FC<HostViewProps> = ({
   onTogglePlayerMute,
   onBanPlayer,
   onUnbanPlayer,
-  onSendMessage,
-  onClearMessages,
+  onSendDirectMessage,
+  onClearDirectMessages,
   onEndGame,
   onResetGame,
 }) => {
   const [copiedType, setCopiedType] = useState<'code' | 'player' | 'stage' | null>(null);
   const [muted, setMuted] = useState(() => soundFx.isMuted());
-  const [messageInput, setMessageInput] = useState('');
 
   const playerUrl = `${window.location.origin}/?room=${snapshot.roomCode}&role=player`;
   const stageUrl = `${window.location.origin}/?room=${snapshot.roomCode}&role=stage`;
@@ -390,82 +386,6 @@ export const HostView: React.FC<HostViewProps> = ({
               </button>
             </div>
           </section>
-
-          {/* Host-Only Contestant Messaging */}
-          <section className="rounded-xl border border-white/12 bg-[#12192B] p-6">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <Megaphone className="h-4 w-4 text-amber-400 shrink-0" aria-hidden="true" />
-                <h3 className="font-display text-base font-bold text-white">
-                  Message Contestants
-                </h3>
-              </div>
-              {snapshot.messages.length > 0 && (
-                <button
-                  type="button"
-                  onClick={onClearMessages}
-                  className="inline-flex items-center gap-1 text-xs font-medium text-slate-400 hover:text-slate-200 transition-colors"
-                >
-                  <Trash2 className="h-3 w-3" aria-hidden="true" />
-                  <span>Clear</span>
-                </button>
-              )}
-            </div>
-            <p className="mt-1 text-xs text-slate-400">
-              Only the host can send announcements to players and the big screen.
-            </p>
-
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                const clean = messageInput.trim();
-                if (!clean) return;
-                onSendMessage(clean);
-                setMessageInput('');
-              }}
-              className="mt-4 flex flex-col gap-2.5 sm:flex-row"
-            >
-              <label htmlFor="host-message-input" className="sr-only">
-                Message to contestants
-              </label>
-              <input
-                id="host-message-input"
-                type="text"
-                value={messageInput}
-                onChange={(e) => setMessageInput(e.target.value)}
-                maxLength={200}
-                placeholder="Type an announcement for contestants..."
-                className="flex-1 rounded-lg border border-white/15 bg-[#0B101E] px-4 py-2.5 text-sm text-white placeholder:text-slate-500 focus:border-amber-400 focus:outline-none"
-              />
-              <button
-                type="submit"
-                disabled={!messageInput.trim()}
-                className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-amber-500 px-5 py-2.5 text-xs font-bold text-slate-950 hover:bg-amber-400 disabled:opacity-40 transition-colors whitespace-nowrap shrink-0"
-              >
-                <Send className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Send Message</span>
-              </button>
-            </form>
-
-            {snapshot.messages.length > 0 && (
-              <div className="mt-4 max-h-40 space-y-2 overflow-y-auto border-t border-white/10 pt-3">
-                {[...snapshot.messages].reverse().map((m) => (
-                  <div
-                    key={m.id}
-                    className="flex items-start justify-between gap-3 rounded-lg border border-white/10 bg-[#0B101E] px-3.5 py-2.5"
-                  >
-                    <p className="text-xs text-slate-100 break-words">{m.text}</p>
-                    <span className="font-mono text-[11px] text-slate-500 shrink-0 tabular-nums">
-                      {new Date(m.timestamp).toLocaleTimeString([], {
-                        hour: '2-digit',
-                        minute: '2-digit',
-                      })}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            )}
-          </section>
         </div>
 
         {/* Right: Real-Time Leaderboard & Players Moderation (5 cols) */}
@@ -476,9 +396,12 @@ export const HostView: React.FC<HostViewProps> = ({
             status={snapshot.status}
             buzzQueue={snapshot.buzzQueue}
             playerCount={snapshot.playerCount}
+            directMessages={snapshot.directMessages}
             isHost
             onAdjustScore={onAdjustScore}
             onRemoveTeam={onRemoveTeam}
+            onSendDirectMessage={onSendDirectMessage}
+            onClearDirectMessages={onClearDirectMessages}
           />
 
           <section className="rounded-xl border border-white/10 bg-[#12192B]">
@@ -543,7 +466,7 @@ export const HostView: React.FC<HostViewProps> = ({
                           }`}
                         >
                           <Ban className="h-3 w-3" aria-hidden="true" />
-                          <span>{p.buzzerMuted ? 'Allow Buzzer' : 'Ban Buzzer'}</span>
+                          <span>{p.buzzerMuted ? 'Unban Buzzer' : 'Ban Buzzer'}</span>
                         </button>
 
                         <button

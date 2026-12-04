@@ -30,8 +30,10 @@ export interface BannedPlayer {
   name: string;
 }
 
-export interface HostMessage {
+export interface DirectMessage {
   id: string;
+  targetTeamId: string;
+  targetName: string;
   text: string;
   timestamp: number;
 }
@@ -80,7 +82,7 @@ export interface RoomSnapshot {
   playerCount: number;
   players: RoomPlayer[];
   bannedPlayers: BannedPlayer[];
-  messages: HostMessage[];
+  directMessages: DirectMessage[];
   teams: TeamState[];
   buzzQueue: BuzzEntry[];
   history: ScoreLogItem[];
@@ -158,11 +160,13 @@ export type ClientToServerMessage =
       clientId: string;
     }
   | {
-      type: 'host:send_message';
+      type: 'host:send_direct_message';
+      targetTeamId: string;
       text: string;
     }
   | {
-      type: 'host:clear_messages';
+      type: 'host:clear_direct_messages';
+      targetTeamId?: string;
     }
   | {
       type: 'host:end_game';
@@ -181,8 +185,8 @@ export type ServerToClientMessage =
       entry: BuzzEntry;
     }
   | {
-      type: 'room:host_message';
-      entry: HostMessage;
+      type: 'room:direct_message';
+      entry: DirectMessage;
     }
   | {
       type: 'room:banned';

@@ -10,7 +10,7 @@ import type {
   BuzzerStatus,
   ClientRole,
   ClientToServerMessage,
-  HostMessage,
+  DirectMessage,
   RoomPlayer,
   RoomSnapshot,
   ScoreLogItem,
@@ -46,7 +46,7 @@ interface ServerRoom {
   teams: Map<string, TeamState>;
   buzzQueue: BuzzEntry[];
   history: ScoreLogItem[];
-  messages: HostMessage[];
+  directMessages: DirectMessage[];
   mutedClientIds: Set<string>;
   bannedClientIds: Map<string, string>;
   clients: Map<string, ConnectedClient>;
@@ -144,6 +144,13 @@ function buildSnapshotForClient(room: ServerRoom, client: ConnectedClient): Room
       ? Array.from(room.bannedClientIds.entries()).map(([clientId, name]) => ({ clientId, name }))
       : [];
 
+  const visibleDirectMessages =
+    client.role === 'host'
+      ? room.directMessages
+      : client.role === 'player' && client.teamId
+        ? room.directMessages.filter((m) => m.targetTeamId === client.teamId)
+        : [];
+
   return {
     roomCode: room.roomCode,
     title: room.title,
@@ -156,7 +163,7 @@ function buildSnapshotForClient(room: ServerRoom, client: ConnectedClient): Room
     playerCount: players.length,
     players,
     bannedPlayers,
-    messages: room.messages,
+    directMessages: visibleDirectMessages,
     teams: getSortedTeams(room),
     buzzQueue: room.buzzQueue,
     history: room.history,
@@ -192,12 +199,14 @@ function broadcastBuzzEvent(room: ServerRoom, entry: BuzzEntry): void {
   }
 }
 
-function broadcastHostMessage(room: ServerRoom, entry: HostMessage): void {
+function notifyDirectMessage(room: ServerRoom, entry: DirectMessage): void {
   for (const client of room.clients.values()) {
-    sendToClient(client, {
-      type: 'room:host_message',
-      entry,
-    });
+    if (client.role === 'host' || (client.role === 'player' && client.teamId === entry.targetTeamId)) {
+      sendToClient(client, {
+        type: 'room:direct_message',
+        entry,
+      });
+    }
   }
 }
 
@@ -545,6 +554,7 @@ function handleClientMessage(client: ConnectedClient, raw: string): void {
         case 'host:remove_team': {
           room.teams.delete(msg.teamId);
           room.buzzQueue = room.buzzQueue.filter((b) => b.teamId !== msg.teamId);
+          room.directMessages = room.directMessages.filter((m) => m.targetTeamId !== msg.teamId);
           for (const c of room.clients.values()) {
             if (c.teamId === msg.teamId) {
               c.teamId = null;
@@ -581,6 +591,7 @@ function handleClientMessage(client: ConnectedClient, raw: string): void {
               if (team.isSolo && team.members.length === 0) {
                 room.teams.delete(team.id);
                 room.buzzQueue = room.buzzQueue.filter((b) => b.teamId !== team.id);
+                room.directMessages = room.directMessages.filter((m) => m.targetTeamId !== team.id);
               }
             }
           }
@@ -609,25 +620,33 @@ function handleClientMessage(client: ConnectedClient, raw: string): void {
           return;
         }
 
-        case 'host:send_message': {
+        case 'host:send_direct_message': {
+          const targetTeam = room.teams.get(msg.targetTeamId);
+          if (!targetTeam) return;
           const cleanText = (msg.text ?? '').trim().slice(0, 200);
           if (!cleanText) return;
-          const entry: HostMessage = {
+          const entry: DirectMessage = {
             id: `msg-${crypto.randomUUID().slice(0, 8)}`,
+            targetTeamId: targetTeam.id,
+            targetName: targetTeam.name,
             text: cleanText,
             timestamp: Date.now(),
           };
-          room.messages.push(entry);
-          if (room.messages.length > 25) {
-            room.messages = room.messages.slice(-25);
+          room.directMessages.push(entry);
+          if (room.directMessages.length > 100) {
+            room.directMessages = room.directMessages.slice(-100);
           }
-          broadcastHostMessage(room, entry);
+          notifyDirectMessage(room, entry);
           broadcastRoomState(room);
           return;
         }
 
-        case 'host:clear_messages': {
-          room.messages = [];
+        case 'host:clear_direct_messages': {
+          if (msg.targetTeamId) {
+            room.directMessages = room.directMessages.filter((m) => m.targetTeamId !== msg.targetTeamId);
+          } else {
+            room.directMessages = [];
+          }
           broadcastRoomState(room);
           return;
         }
@@ -693,7 +712,7 @@ async function startServer(): Promise<void> {
       teams: new Map(),
       buzzQueue: [],
       history: [],
-      messages: [],
+      directMessages: [],
       mutedClientIds: new Set(),
       bannedClientIds: new Map(),
       clients: new Map(),
@@ -722,6 +741,20 @@ async function startServer(): Promise<void> {
       title: room.title,
       status: room.status,
       teamCount: room.teams.size,
+    });
+  });
+
+  app.get('/api/rooms/:code/ban-status', (req, res) => {
+    const code = String(req.params.code || '').trim().toUpperCase();
+    const clientId = String(req.query.clientId || '').trim();
+    const room = rooms.get(code);
+    if (!room) {
+      res.status(404).json({ exists: false, banned: false });
+      return;
+    }
+    res.json({
+      exists: true,
+      banned: clientId ? room.bannedClientIds.has(clientId) : false,
     });
   });
 

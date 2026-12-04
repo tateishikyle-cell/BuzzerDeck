@@ -309,9 +309,9 @@ export const PlayerView: React.FC<PlayerViewProps> = ({
         </div>
       </section>
 
-      {snapshot.messages.length > 0 && (
+      {snapshot.directMessages.length > 0 && (
         <section
-          aria-label="Host Announcements"
+          aria-label="Private Host Message"
           className="mt-4 rounded-xl border border-amber-400/35 bg-amber-500/10 px-5 py-3.5"
         >
           <div className="flex items-start justify-between gap-3">
@@ -319,35 +319,35 @@ export const PlayerView: React.FC<PlayerViewProps> = ({
               <Megaphone className="mt-0.5 h-4 w-4 text-amber-400 shrink-0" aria-hidden="true" />
               <div className="min-w-0">
                 <p className="text-[11px] font-semibold uppercase tracking-wide text-amber-300">
-                  Host Message
+                  Private Message from Host
                 </p>
                 <p className="mt-0.5 text-sm font-medium text-white break-words">
-                  {snapshot.messages[snapshot.messages.length - 1].text}
+                  {snapshot.directMessages[snapshot.directMessages.length - 1].text}
                 </p>
               </div>
             </div>
             <div className="flex items-center gap-3 shrink-0">
               <span className="font-mono text-[11px] text-amber-200/70 tabular-nums">
-                {new Date(snapshot.messages[snapshot.messages.length - 1].timestamp).toLocaleTimeString([], {
+                {new Date(snapshot.directMessages[snapshot.directMessages.length - 1].timestamp).toLocaleTimeString([], {
                   hour: '2-digit',
                   minute: '2-digit',
                 })}
               </span>
-              {snapshot.messages.length > 1 && (
+              {snapshot.directMessages.length > 1 && (
                 <button
                   type="button"
                   onClick={() => setShowAllMessages((v) => !v)}
                   className="text-xs font-medium text-amber-300 hover:underline"
                 >
-                  {showAllMessages ? 'Hide older' : `History (${snapshot.messages.length})`}
+                  {showAllMessages ? 'Hide older' : `History (${snapshot.directMessages.length})`}
                 </button>
               )}
             </div>
           </div>
 
-          {showAllMessages && snapshot.messages.length > 1 && (
+          {showAllMessages && snapshot.directMessages.length > 1 && (
             <div className="mt-3 space-y-1.5 border-t border-amber-400/20 pt-2.5">
-              {[...snapshot.messages].slice(0, -1).reverse().map((m) => (
+              {[...snapshot.directMessages].slice(0, -1).reverse().map((m) => (
                 <div key={m.id} className="flex items-center justify-between gap-3 text-xs text-slate-200">
                   <span className="break-words">{m.text}</span>
                   <span className="font-mono text-[11px] text-slate-400 shrink-0 tabular-nums">

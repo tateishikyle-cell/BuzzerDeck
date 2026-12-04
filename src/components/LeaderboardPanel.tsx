@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
 import { motion } from 'motion/react';
-import { ArrowDown, ArrowUp, Check, Minus, Plus, Trash2, Trophy } from 'lucide-react';
+import { ArrowDown, ArrowUp, Check, MessageSquare, Minus, Plus, Send, Trash2, Trophy, X } from 'lucide-react';
 import { getTeamPalette } from '../lib/teamColors.ts';
-import type { BuzzEntry, BuzzerStatus, ScoreLogItem, TeamState } from '../types/trivia.ts';
+import type { BuzzEntry, BuzzerStatus, DirectMessage, ScoreLogItem, TeamState } from '../types/trivia.ts';
 
 interface LeaderboardPanelProps {
   teams: TeamState[];
@@ -10,11 +10,14 @@ interface LeaderboardPanelProps {
   status: BuzzerStatus;
   buzzQueue: BuzzEntry[];
   playerCount?: number;
+  directMessages?: DirectMessage[];
   yourTeamId?: string | null;
   isHost?: boolean;
   compact?: boolean;
   onAdjustScore?: (teamId: string, delta: number) => void;
   onRemoveTeam?: (teamId: string) => void;
+  onSendDirectMessage?: (targetTeamId: string, text: string) => void;
+  onClearDirectMessages?: (targetTeamId?: string) => void;
 }
 
 export const LeaderboardPanel: React.FC<LeaderboardPanelProps> = ({
@@ -23,13 +26,18 @@ export const LeaderboardPanel: React.FC<LeaderboardPanelProps> = ({
   status,
   buzzQueue,
   playerCount,
+  directMessages = [],
   yourTeamId,
   isHost = false,
   compact = false,
   onAdjustScore,
   onRemoveTeam,
+  onSendDirectMessage,
+  onClearDirectMessages,
 }) => {
   const [tab, setTab] = useState<'standings' | 'log'>('standings');
+  const [openMessageTeamId, setOpenMessageTeamId] = useState<string | null>(null);
+  const [draftMessage, setDraftMessage] = useState('');
 
   return (
     <section
@@ -117,127 +125,217 @@ export const LeaderboardPanel: React.FC<LeaderboardPanelProps> = ({
                 statusTone = 'text-slate-400';
               }
 
+              const teamMessages = isHost
+                ? directMessages.filter((m) => m.targetTeamId === team.id)
+                : [];
+              const latestMsg = teamMessages[teamMessages.length - 1];
+              const isComposing = isHost && openMessageTeamId === team.id;
+
               return (
                 <motion.div
                   key={team.id}
                   layout
                   transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
-                  className={`flex items-center justify-between gap-4 px-5 ${
+                  className={`px-5 ${
                     compact ? 'py-3' : 'py-3.5'
                   } ${isSelf ? 'bg-amber-500/8' : 'hover:bg-white/[0.02]'}`}
                 >
-                  <div className="flex min-w-0 items-center gap-3.5">
-                    <div className="flex w-7 shrink-0 flex-col items-center">
-                      <span
-                        className={`font-mono text-sm font-bold tabular-nums ${
-                          rank === 1
-                            ? 'text-amber-400'
-                            : rank === 2
-                              ? 'text-slate-200'
-                              : rank === 3
-                                ? 'text-orange-300'
-                                : 'text-slate-400'
-                        }`}
-                      >
-                        #{rank}
-                      </span>
-                      {rankDiff > 0 && (
-                        <span className="flex items-center text-[10px] font-mono text-emerald-400 tabular-nums">
-                          <ArrowUp className="h-2.5 w-2.5" aria-hidden="true" />
-                          {rankDiff}
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex min-w-0 items-center gap-3.5">
+                      <div className="flex w-7 shrink-0 flex-col items-center">
+                        <span
+                          className={`font-mono text-sm font-bold tabular-nums ${
+                            rank === 1
+                              ? 'text-amber-400'
+                              : rank === 2
+                                ? 'text-slate-200'
+                                : rank === 3
+                                  ? 'text-orange-300'
+                                  : 'text-slate-400'
+                          }`}
+                        >
+                          #{rank}
                         </span>
-                      )}
-                      {rankDiff < 0 && (
-                        <span className="flex items-center text-[10px] font-mono text-rose-400 tabular-nums">
-                          <ArrowDown className="h-2.5 w-2.5" aria-hidden="true" />
-                          {Math.abs(rankDiff)}
-                        </span>
-                      )}
-                    </div>
-
-                    <span
-                      className={`h-3 w-3 shrink-0 rounded-sm ${palette.swatch}`}
-                      aria-hidden="true"
-                    />
-
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2">
-                        <span className="truncate text-sm font-semibold text-white">
-                          {team.name}
-                        </span>
-                        {isSelf && (
-                          <span className="text-xs font-medium text-amber-300 shrink-0">
-                            (You)
+                        {rankDiff > 0 && (
+                          <span className="flex items-center text-[10px] font-mono text-emerald-400 tabular-nums">
+                            <ArrowUp className="h-2.5 w-2.5" aria-hidden="true" />
+                            {rankDiff}
+                          </span>
+                        )}
+                        {rankDiff < 0 && (
+                          <span className="flex items-center text-[10px] font-mono text-rose-400 tabular-nums">
+                            <ArrowDown className="h-2.5 w-2.5" aria-hidden="true" />
+                            {Math.abs(rankDiff)}
                           </span>
                         )}
                       </div>
-                      <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-slate-400">
-                        <span className="tabular-nums">
-                          {team.isSolo
-                            ? team.members[0]?.connected
-                              ? 'Online'
-                              : 'Offline'
-                            : `${connectedCount}/${team.members.length} online`}
-                        </span>
-                        {statusText && (
-                          <>
-                            <span aria-hidden="true">·</span>
-                            <span className={`font-medium ${statusTone}`}>
-                              {statusText}
+
+                      <span
+                        className={`h-3 w-3 shrink-0 rounded-sm ${palette.swatch}`}
+                        aria-hidden="true"
+                      />
+
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <span className="truncate text-sm font-semibold text-white">
+                            {team.name}
+                          </span>
+                          {isSelf && (
+                            <span className="text-xs font-medium text-amber-300 shrink-0">
+                              (You)
                             </span>
-                          </>
-                        )}
+                          )}
+                        </div>
+                        <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-slate-400">
+                          <span className="tabular-nums">
+                            {team.isSolo
+                              ? team.members[0]?.connected
+                                ? 'Online'
+                                : 'Offline'
+                              : `${connectedCount}/${team.members.length} online`}
+                          </span>
+                          {statusText && (
+                            <>
+                              <span aria-hidden="true">·</span>
+                              <span className={`font-medium ${statusTone}`}>
+                                {statusText}
+                              </span>
+                            </>
+                          )}
+                        </div>
                       </div>
                     </div>
-                  </div>
 
-                  <div className="flex items-center gap-3 shrink-0">
-                    {isHost && onAdjustScore && (
-                      <div className="hidden sm:flex items-center gap-1">
-                        <button
-                          type="button"
-                          onClick={() => onAdjustScore(team.id, -1)}
-                          title="Subtract 1 point"
-                          className="flex h-7 w-7 items-center justify-center rounded border border-white/10 text-slate-300 hover:bg-white/10 hover:text-white transition-colors"
-                        >
-                          <Minus className="h-3 w-3" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => onAdjustScore(team.id, 1)}
-                          title="Add 1 point"
-                          className="flex h-7 w-7 items-center justify-center rounded border border-white/10 text-slate-300 hover:bg-white/10 hover:text-white transition-colors"
-                        >
-                          <Plus className="h-3 w-3" />
-                        </button>
-                        {onRemoveTeam && (
+                    <div className="flex items-center gap-3 shrink-0">
+                      {isHost && onAdjustScore && (
+                        <div className="flex items-center gap-1">
                           <button
                             type="button"
-                            onClick={() => onRemoveTeam(team.id)}
-                            title="Remove team"
-                            className="flex h-7 w-7 items-center justify-center rounded border border-white/10 text-slate-400 hover:border-rose-500/40 hover:bg-rose-500/15 hover:text-rose-300 transition-colors"
+                            onClick={() => onAdjustScore(team.id, -1)}
+                            title="Subtract 1 point"
+                            className="flex h-7 w-7 items-center justify-center rounded border border-white/10 text-slate-300 hover:bg-white/10 hover:text-white transition-colors"
                           >
-                            <Trash2 className="h-3 w-3" />
+                            <Minus className="h-3 w-3" />
                           </button>
-                        )}
-                      </div>
-                    )}
-
-                    <div className="text-right">
-                      <div className="font-mono text-base font-bold text-white tabular-nums">
-                        {team.score.toLocaleString()}
-                      </div>
-                      {team.lastDelta !== 0 && (
-                        <div
-                          className={`font-mono text-[11px] font-semibold tabular-nums ${
-                            team.lastDelta > 0 ? 'text-emerald-400' : 'text-rose-400'
-                          }`}
-                        >
-                          {team.lastDelta > 0 ? `+${team.lastDelta}` : team.lastDelta}
+                          <button
+                            type="button"
+                            onClick={() => onAdjustScore(team.id, 1)}
+                            title="Add 1 point"
+                            className="flex h-7 w-7 items-center justify-center rounded border border-white/10 text-slate-300 hover:bg-white/10 hover:text-white transition-colors"
+                          >
+                            <Plus className="h-3 w-3" />
+                          </button>
+                          {onSendDirectMessage && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (isComposing) {
+                                  setOpenMessageTeamId(null);
+                                  setDraftMessage('');
+                                } else {
+                                  setOpenMessageTeamId(team.id);
+                                  setDraftMessage('');
+                                }
+                              }}
+                              title={`Send individual message to ${team.name}`}
+                              className={`flex h-7 w-7 items-center justify-center rounded border transition-colors ${
+                                isComposing || latestMsg
+                                  ? 'border-amber-400/50 bg-amber-500/15 text-amber-300 hover:bg-amber-500/25'
+                                  : 'border-white/10 text-slate-300 hover:bg-white/10 hover:text-white'
+                              }`}
+                            >
+                              <MessageSquare className="h-3 w-3" />
+                            </button>
+                          )}
+                          {onRemoveTeam && (
+                            <button
+                              type="button"
+                              onClick={() => onRemoveTeam(team.id)}
+                              title="Remove entry"
+                              className="flex h-7 w-7 items-center justify-center rounded border border-white/10 text-slate-400 hover:border-rose-500/40 hover:bg-rose-500/15 hover:text-rose-300 transition-colors"
+                            >
+                              <Trash2 className="h-3 w-3" />
+                            </button>
+                          )}
                         </div>
                       )}
+
+                      <div className="text-right">
+                        <div className="font-mono text-base font-bold text-white tabular-nums">
+                          {team.score.toLocaleString()}
+                        </div>
+                        {team.lastDelta !== 0 && (
+                          <div
+                            className={`font-mono text-[11px] font-semibold tabular-nums ${
+                              team.lastDelta > 0 ? 'text-emerald-400' : 'text-rose-400'
+                            }`}
+                          >
+                            {team.lastDelta > 0 ? `+${team.lastDelta}` : team.lastDelta}
+                          </div>
+                        )}
+                      </div>
                     </div>
                   </div>
+
+                  {isComposing && onSendDirectMessage && (
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        const clean = draftMessage.trim();
+                        if (!clean) return;
+                        onSendDirectMessage(team.id, clean);
+                        setDraftMessage('');
+                        setOpenMessageTeamId(null);
+                      }}
+                      className="mt-2.5 flex items-center gap-2"
+                    >
+                      <input
+                        type="text"
+                        autoFocus
+                        value={draftMessage}
+                        onChange={(e) => setDraftMessage(e.target.value)}
+                        maxLength={200}
+                        placeholder={`Send private message to ${team.name}...`}
+                        className="flex-1 rounded-md border border-white/15 bg-[#0B101E] px-3 py-1.5 text-xs text-white placeholder:text-slate-500 focus:border-amber-400 focus:outline-none"
+                      />
+                      <button
+                        type="submit"
+                        disabled={!draftMessage.trim()}
+                        className="inline-flex items-center gap-1 rounded-md bg-amber-500 px-3 py-1.5 text-xs font-bold text-slate-950 hover:bg-amber-400 disabled:opacity-40 transition-colors shrink-0"
+                      >
+                        <Send className="h-3 w-3" aria-hidden="true" />
+                        <span>Send</span>
+                      </button>
+                      <button
+                        type="button"
+                        aria-label="Cancel message"
+                        onClick={() => {
+                          setOpenMessageTeamId(null);
+                          setDraftMessage('');
+                        }}
+                        className="flex h-7 w-7 items-center justify-center rounded-md border border-white/12 text-slate-400 hover:bg-white/10 hover:text-white shrink-0"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    </form>
+                  )}
+
+                  {isHost && latestMsg && (
+                    <div className="mt-2 flex items-center justify-between gap-2 rounded-md border border-amber-400/20 bg-amber-500/8 px-3 py-1.5 text-xs">
+                      <span className="truncate text-amber-200">
+                        Sent ({teamMessages.length}): {latestMsg.text}
+                      </span>
+                      {onClearDirectMessages && (
+                        <button
+                          type="button"
+                          onClick={() => onClearDirectMessages(team.id)}
+                          className="text-[11px] font-medium text-slate-400 hover:text-white shrink-0"
+                        >
+                          Clear
+                        </button>
+                      )}
+                    </div>
+                  )}
                 </motion.div>
               );
             })

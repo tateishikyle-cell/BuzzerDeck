@@ -52,8 +52,10 @@ export default function App() {
     reconnecting,
     error: socketError,
     bannedMessage,
+    unbannedReady,
     remainingMs,
     clearError,
+    retryConnect,
     joinSolo,
     createTeam,
     joinTeam,
@@ -68,8 +70,8 @@ export default function App() {
     togglePlayerMute,
     banPlayer,
     unbanPlayer,
-    sendMessageToContestants,
-    clearHostMessages,
+    sendDirectMessage,
+    clearDirectMessages,
     endGame,
     resetGame,
   } = useTriviaRoom(
@@ -217,26 +219,41 @@ export default function App() {
               Room {session.roomCode}
             </p>
             <h1 className="mt-2 font-display text-2xl font-bold text-white">
-              {bannedMessage
-                ? 'Banned from Room'
-                : socketError
-                  ? 'Could not connect to room'
-                  : 'Connecting to buzzer room...'}
+              {unbannedReady
+                ? 'You Have Been Unbanned'
+                : bannedMessage
+                  ? 'Banned from Room'
+                  : socketError
+                    ? 'Could not connect to room'
+                    : 'Connecting to buzzer room...'}
             </h1>
             <p className="mt-2 text-sm text-slate-400">
-              {bannedMessage
-                ? bannedMessage
-                : socketError
-                  ? 'Verify the room code or start a fresh buzzer room from the home screen.'
-                  : 'Syncing players, buzzer state, and live standings.'}
+              {unbannedReady
+                ? 'The host unbanned you. Choose whether to rejoin the room or return home.'
+                : bannedMessage
+                  ? bannedMessage
+                  : socketError
+                    ? 'Verify the room code or start a fresh buzzer room from the home screen.'
+                    : 'Syncing players, buzzer state, and live standings.'}
             </p>
-            <button
-              type="button"
-              onClick={handleLeaveRoom}
-              className="mt-6 rounded-lg border border-white/15 px-4 py-2 text-xs font-semibold text-slate-200 hover:bg-white/10 transition-colors"
-            >
-              Back to Home
-            </button>
+            <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
+              {bannedMessage && (
+                <button
+                  type="button"
+                  onClick={retryConnect}
+                  className="rounded-lg bg-amber-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-amber-400 transition-colors"
+                >
+                  {unbannedReady ? 'Rejoin Room' : 'Try Rejoining'}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={handleLeaveRoom}
+                className="rounded-lg border border-white/15 px-4 py-2 text-xs font-semibold text-slate-200 hover:bg-white/10 transition-colors"
+              >
+                Back to Home
+              </button>
+            </div>
           </div>
         </main>
       )}
@@ -257,8 +274,8 @@ export default function App() {
           onTogglePlayerMute={togglePlayerMute}
           onBanPlayer={banPlayer}
           onUnbanPlayer={unbanPlayer}
-          onSendMessage={sendMessageToContestants}
-          onClearMessages={clearHostMessages}
+          onSendDirectMessage={sendDirectMessage}
+          onClearDirectMessages={clearDirectMessages}
           onEndGame={endGame}
           onResetGame={resetGame}
         />
