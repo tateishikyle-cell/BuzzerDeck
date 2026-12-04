@@ -34,6 +34,8 @@ export interface DirectMessage {
   id: string;
   targetTeamId: string;
   targetName: string;
+  senderRole: 'host' | 'player';
+  senderName: string;
   text: string;
   timestamp: number;
 }
@@ -118,6 +120,10 @@ export type ClientToServerMessage =
     }
   | {
       type: 'player:buzz';
+    }
+  | {
+      type: 'player:send_host_dm';
+      text: string;
     }
   | {
       type: 'host:arm_buzzers';

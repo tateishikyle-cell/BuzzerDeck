@@ -129,6 +129,7 @@ export const LeaderboardPanel: React.FC<LeaderboardPanelProps> = ({
                 ? directMessages.filter((m) => m.targetTeamId === team.id)
                 : [];
               const latestMsg = teamMessages[teamMessages.length - 1];
+              const hasIncomingFromPlayer = latestMsg?.senderRole === 'player';
               const isComposing = isHost && openMessageTeamId === team.id;
 
               return (
@@ -237,11 +238,13 @@ export const LeaderboardPanel: React.FC<LeaderboardPanelProps> = ({
                                   setDraftMessage('');
                                 }
                               }}
-                              title={`Send individual message to ${team.name}`}
+                              title={`View / send private DM with ${team.name}`}
                               className={`flex h-7 w-7 items-center justify-center rounded border transition-colors ${
-                                isComposing || latestMsg
-                                  ? 'border-amber-400/50 bg-amber-500/15 text-amber-300 hover:bg-amber-500/25'
-                                  : 'border-white/10 text-slate-300 hover:bg-white/10 hover:text-white'
+                                hasIncomingFromPlayer
+                                  ? 'border-sky-400/60 bg-sky-500/18 text-sky-300 hover:bg-sky-500/28'
+                                  : isComposing || latestMsg
+                                    ? 'border-amber-400/50 bg-amber-500/15 text-amber-300 hover:bg-amber-500/25'
+                                    : 'border-white/10 text-slate-300 hover:bg-white/10 hover:text-white'
                               }`}
                             >
                               <MessageSquare className="h-3 w-3" />
@@ -278,53 +281,109 @@ export const LeaderboardPanel: React.FC<LeaderboardPanelProps> = ({
                   </div>
 
                   {isComposing && onSendDirectMessage && (
-                    <form
-                      onSubmit={(e) => {
-                        e.preventDefault();
-                        const clean = draftMessage.trim();
-                        if (!clean) return;
-                        onSendDirectMessage(team.id, clean);
-                        setDraftMessage('');
-                        setOpenMessageTeamId(null);
-                      }}
-                      className="mt-2.5 flex items-center gap-2"
-                    >
-                      <input
-                        type="text"
-                        autoFocus
-                        value={draftMessage}
-                        onChange={(e) => setDraftMessage(e.target.value)}
-                        maxLength={200}
-                        placeholder={`Send private message to ${team.name}...`}
-                        className="flex-1 rounded-md border border-white/15 bg-[#0B101E] px-3 py-1.5 text-xs text-white placeholder:text-slate-500 focus:border-amber-400 focus:outline-none"
-                      />
-                      <button
-                        type="submit"
-                        disabled={!draftMessage.trim()}
-                        className="inline-flex items-center gap-1 rounded-md bg-amber-500 px-3 py-1.5 text-xs font-bold text-slate-950 hover:bg-amber-400 disabled:opacity-40 transition-colors shrink-0"
-                      >
-                        <Send className="h-3 w-3" aria-hidden="true" />
-                        <span>Send</span>
-                      </button>
-                      <button
-                        type="button"
-                        aria-label="Cancel message"
-                        onClick={() => {
-                          setOpenMessageTeamId(null);
+                    <div className="mt-2.5 space-y-2">
+                      {teamMessages.length > 0 && (
+                        <div className="max-h-32 space-y-1.5 overflow-y-auto rounded-md border border-white/10 bg-[#0B101E] p-2.5">
+                          <div className="flex items-center justify-between border-b border-white/8 pb-1 text-[11px] text-slate-400">
+                            <span>Private DM Thread ({teamMessages.length})</span>
+                            {onClearDirectMessages && (
+                              <button
+                                type="button"
+                                onClick={() => onClearDirectMessages(team.id)}
+                                className="font-medium text-slate-400 hover:text-white"
+                              >
+                                Clear
+                              </button>
+                            )}
+                          </div>
+                          {teamMessages.map((m) => (
+                            <div
+                              key={m.id}
+                              className={`flex items-start justify-between gap-2 text-xs ${
+                                m.senderRole === 'player' ? 'text-sky-200' : 'text-amber-200'
+                              }`}
+                            >
+                              <span className="break-words">
+                                <span className="font-semibold">
+                                  {m.senderRole === 'host' ? 'You: ' : `${m.senderName}: `}
+                                </span>
+                                {m.text}
+                              </span>
+                              <span className="font-mono text-[10px] text-slate-500 shrink-0 tabular-nums">
+                                {new Date(m.timestamp).toLocaleTimeString([], {
+                                  hour: '2-digit',
+                                  minute: '2-digit',
+                                })}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+
+                      <form
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          const clean = draftMessage.trim();
+                          if (!clean) return;
+                          onSendDirectMessage(team.id, clean);
                           setDraftMessage('');
                         }}
-                        className="flex h-7 w-7 items-center justify-center rounded-md border border-white/12 text-slate-400 hover:bg-white/10 hover:text-white shrink-0"
+                        className="flex items-center gap-2"
                       >
-                        <X className="h-3.5 w-3.5" />
-                      </button>
-                    </form>
+                        <input
+                          type="text"
+                          autoFocus
+                          value={draftMessage}
+                          onChange={(e) => setDraftMessage(e.target.value)}
+                          maxLength={200}
+                          placeholder={`Reply privately to ${team.name}...`}
+                          className="flex-1 rounded-md border border-white/15 bg-[#0B101E] px-3 py-1.5 text-xs text-white placeholder:text-slate-500 focus:border-amber-400 focus:outline-none"
+                        />
+                        <button
+                          type="submit"
+                          disabled={!draftMessage.trim()}
+                          className="inline-flex items-center gap-1 rounded-md bg-amber-500 px-3 py-1.5 text-xs font-bold text-slate-950 hover:bg-amber-400 disabled:opacity-40 transition-colors shrink-0"
+                        >
+                          <Send className="h-3 w-3" aria-hidden="true" />
+                          <span>Send</span>
+                        </button>
+                        <button
+                          type="button"
+                          aria-label="Close DM thread"
+                          onClick={() => {
+                            setOpenMessageTeamId(null);
+                            setDraftMessage('');
+                          }}
+                          className="flex h-7 w-7 items-center justify-center rounded-md border border-white/12 text-slate-400 hover:bg-white/10 hover:text-white shrink-0"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      </form>
+                    </div>
                   )}
 
-                  {isHost && latestMsg && (
-                    <div className="mt-2 flex items-center justify-between gap-2 rounded-md border border-amber-400/20 bg-amber-500/8 px-3 py-1.5 text-xs">
-                      <span className="truncate text-amber-200">
-                        Sent ({teamMessages.length}): {latestMsg.text}
-                      </span>
+                  {isHost && !isComposing && latestMsg && (
+                    <div
+                      className={`mt-2 flex items-center justify-between gap-2 rounded-md border px-3 py-1.5 text-xs ${
+                        hasIncomingFromPlayer
+                          ? 'border-sky-400/35 bg-sky-500/10'
+                          : 'border-amber-400/20 bg-amber-500/8'
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setOpenMessageTeamId(team.id);
+                          setDraftMessage('');
+                        }}
+                        className={`truncate text-left hover:underline ${
+                          hasIncomingFromPlayer ? 'text-sky-200 font-medium' : 'text-amber-200'
+                        }`}
+                      >
+                        {latestMsg.senderRole === 'player'
+                          ? `DM from ${latestMsg.senderName}: ${latestMsg.text}`
+                          : `You (${teamMessages.length}): ${latestMsg.text}`}
+                      </button>
                       {onClearDirectMessages && (
                         <button
                           type="button"

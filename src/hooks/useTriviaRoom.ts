@@ -35,6 +35,7 @@ export interface UseTriviaRoomReturn {
   createTeam: (teamName: string, color: TeamColorKey, playerName: string) => void;
   joinTeam: (teamId: string, playerName: string) => void;
   buzz: () => void;
+  sendHostDm: (text: string) => void;
   armBuzzers: () => void;
   lockBuzzers: () => void;
   clearBuzzers: () => void;
@@ -266,6 +267,10 @@ export function useTriviaRoom(
     sendMessage({ type: 'player:buzz' });
   }, [sendMessage]);
 
+  const sendHostDm = useCallback((text: string) => {
+    sendMessage({ type: 'player:send_host_dm', text });
+  }, [sendMessage]);
+
   const armBuzzers = useCallback(() => {
     sendMessage({ type: 'host:arm_buzzers' });
   }, [sendMessage]);
@@ -342,6 +347,7 @@ export function useTriviaRoom(
     createTeam,
     joinTeam,
     buzz,
+    sendHostDm,
     armBuzzers,
     lockBuzzers,
     clearBuzzers,

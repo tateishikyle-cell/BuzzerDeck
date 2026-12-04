@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Ban, Hand, Lock, Megaphone, Trophy } from 'lucide-react';
+import { Ban, Hand, Lock, Megaphone, MessageSquare, Send, Trophy } from 'lucide-react';
 import { getTeamPalette, TEAM_COLOR_LIST } from '../lib/teamColors.ts';
 import type { RoomSnapshot, TeamColorKey } from '../types/trivia.ts';
 import { LeaderboardPanel } from './LeaderboardPanel.tsx';
@@ -13,6 +13,7 @@ interface PlayerViewProps {
   onCreateTeam: (teamName: string, color: TeamColorKey, playerName: string) => void;
   onJoinTeam: (teamId: string, playerName: string) => void;
   onBuzz: () => void;
+  onSendHostDm: (text: string) => void;
 }
 
 export const PlayerView: React.FC<PlayerViewProps> = ({
@@ -24,6 +25,7 @@ export const PlayerView: React.FC<PlayerViewProps> = ({
   onCreateTeam,
   onJoinTeam,
   onBuzz,
+  onSendHostDm,
 }) => {
   const [playerName, setPlayerName] = useState(() => {
     return sessionStorage.getItem('buzzdeck_player_name') || '';
@@ -32,7 +34,7 @@ export const PlayerView: React.FC<PlayerViewProps> = ({
   const [teamName, setTeamName] = useState('');
   const [selectedColor, setSelectedColor] = useState<TeamColorKey>('amber');
   const [switchingTeam, setSwitchingTeam] = useState(false);
-  const [showAllMessages, setShowAllMessages] = useState(false);
+  const [dmInput, setDmInput] = useState('');
 
   const myTeam = snapshot.teams.find((t) => t.id === snapshot.yourTeamId) ?? null;
   const myRank = myTeam ? snapshot.teams.findIndex((t) => t.id === myTeam.id) + 1 : null;
@@ -309,63 +311,43 @@ export const PlayerView: React.FC<PlayerViewProps> = ({
         </div>
       </section>
 
-      {snapshot.directMessages.length > 0 && (
-        <section
-          aria-label="Private Host Message"
-          className="mt-4 rounded-xl border border-amber-400/35 bg-amber-500/10 px-5 py-3.5"
-        >
-          <div className="flex items-start justify-between gap-3">
-            <div className="flex items-start gap-2.5 min-w-0">
-              <Megaphone className="mt-0.5 h-4 w-4 text-amber-400 shrink-0" aria-hidden="true" />
-              <div className="min-w-0">
-                <p className="text-[11px] font-semibold uppercase tracking-wide text-amber-300">
-                  Private Message from Host
-                </p>
-                <p className="mt-0.5 text-sm font-medium text-white break-words">
-                  {snapshot.directMessages[snapshot.directMessages.length - 1].text}
-                </p>
+      {(() => {
+        const latestHostMsg = [...snapshot.directMessages]
+          .reverse()
+          .find((m) => m.senderRole === 'host');
+        if (!latestHostMsg) return null;
+        return (
+          <section
+            aria-label="Private Host Message"
+            className="mt-4 rounded-xl border border-amber-400/35 bg-amber-500/10 px-5 py-3.5"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-start gap-2.5 min-w-0">
+                <Megaphone className="mt-0.5 h-4 w-4 text-amber-400 shrink-0" aria-hidden="true" />
+                <div className="min-w-0">
+                  <p className="text-[11px] font-semibold uppercase tracking-wide text-amber-300">
+                    Private Message from Host
+                  </p>
+                  <p className="mt-0.5 text-sm font-medium text-white break-words">
+                    {latestHostMsg.text}
+                  </p>
+                </div>
               </div>
-            </div>
-            <div className="flex items-center gap-3 shrink-0">
-              <span className="font-mono text-[11px] text-amber-200/70 tabular-nums">
-                {new Date(snapshot.directMessages[snapshot.directMessages.length - 1].timestamp).toLocaleTimeString([], {
+              <span className="font-mono text-[11px] text-amber-200/70 shrink-0 tabular-nums">
+                {new Date(latestHostMsg.timestamp).toLocaleTimeString([], {
                   hour: '2-digit',
                   minute: '2-digit',
                 })}
               </span>
-              {snapshot.directMessages.length > 1 && (
-                <button
-                  type="button"
-                  onClick={() => setShowAllMessages((v) => !v)}
-                  className="text-xs font-medium text-amber-300 hover:underline"
-                >
-                  {showAllMessages ? 'Hide older' : `History (${snapshot.directMessages.length})`}
-                </button>
-              )}
             </div>
-          </div>
-
-          {showAllMessages && snapshot.directMessages.length > 1 && (
-            <div className="mt-3 space-y-1.5 border-t border-amber-400/20 pt-2.5">
-              {[...snapshot.directMessages].slice(0, -1).reverse().map((m) => (
-                <div key={m.id} className="flex items-center justify-between gap-3 text-xs text-slate-200">
-                  <span className="break-words">{m.text}</span>
-                  <span className="font-mono text-[11px] text-slate-400 shrink-0 tabular-nums">
-                    {new Date(m.timestamp).toLocaleTimeString([], {
-                      hour: '2-digit',
-                      minute: '2-digit',
-                    })}
-                  </span>
-                </div>
-              ))}
-            </div>
-          )}
-        </section>
-      )}
+          </section>
+        );
+      })()}
 
       <div className="mt-6 grid gap-6 lg:grid-cols-12">
-        {/* Tactile Buzzer Pad (7 cols) */}
-        <section id="stage-area" className="rounded-xl border border-white/12 bg-[#12192B] p-6 lg:col-span-7">
+        {/* Left Column: Tactile Buzzer Pad + Host-Only DM (7 cols) */}
+        <div className="space-y-6 lg:col-span-7">
+          <section id="stage-area" className="rounded-xl border border-white/12 bg-[#12192B] p-6">
           <div className="flex items-center justify-between gap-3">
             <span className="text-xs font-semibold text-amber-400">
               {snapshot.roundNumber > 0 ? `Round ${snapshot.roundNumber}` : snapshot.title}
@@ -463,7 +445,84 @@ export const PlayerView: React.FC<PlayerViewProps> = ({
               </button>
             )}
           </div>
-        </section>
+          </section>
+
+          {/* Private DM with Host (Host Only) */}
+          <section
+            aria-label="Direct Message Host"
+            className="rounded-xl border border-white/12 bg-[#12192B] p-5"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <MessageSquare className="h-4 w-4 text-amber-400 shrink-0" aria-hidden="true" />
+                <h2 className="font-display text-sm font-semibold text-white">
+                  DM Host (Host Only)
+                </h2>
+              </div>
+              <span className="text-[11px] text-slate-400">
+                Private · Only visible to host
+              </span>
+            </div>
+
+            {snapshot.directMessages.length > 0 && (
+              <div className="mt-3 max-h-40 space-y-2 overflow-y-auto rounded-lg border border-white/10 bg-[#0B101E] p-3">
+                {snapshot.directMessages.map((m) => (
+                  <div
+                    key={m.id}
+                    className={`flex items-start justify-between gap-3 text-xs ${
+                      m.senderRole === 'host' ? 'text-amber-200' : 'text-slate-100'
+                    }`}
+                  >
+                    <p className="break-words">
+                      <span className="font-semibold">
+                        {m.senderRole === 'host' ? 'Host: ' : `${m.senderName}: `}
+                      </span>
+                      {m.text}
+                    </p>
+                    <span className="font-mono text-[10px] text-slate-500 shrink-0 tabular-nums">
+                      {new Date(m.timestamp).toLocaleTimeString([], {
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      })}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                const clean = dmInput.trim();
+                if (!clean) return;
+                onSendHostDm(clean);
+                setDmInput('');
+              }}
+              className="mt-3 flex items-center gap-2"
+            >
+              <label htmlFor="player-dm-host-input" className="sr-only">
+                Direct message to host
+              </label>
+              <input
+                id="player-dm-host-input"
+                type="text"
+                value={dmInput}
+                onChange={(e) => setDmInput(e.target.value)}
+                maxLength={200}
+                placeholder="Send a private DM to the host only..."
+                className="flex-1 rounded-lg border border-white/15 bg-[#0B101E] px-3.5 py-2 text-xs text-white placeholder:text-slate-500 focus:border-amber-400 focus:outline-none"
+              />
+              <button
+                type="submit"
+                disabled={!dmInput.trim()}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500 px-4 py-2 text-xs font-bold text-slate-950 hover:bg-amber-400 disabled:opacity-40 transition-colors shrink-0"
+              >
+                <Send className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Send</span>
+              </button>
+            </form>
+          </section>
+        </div>
 
         {/* Live Leaderboard (5 cols) */}
         <div className="lg:col-span-5">

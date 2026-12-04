@@ -60,6 +60,7 @@ export default function App() {
     createTeam,
     joinTeam,
     buzz,
+    sendHostDm,
     armBuzzers,
     lockBuzzers,
     clearBuzzers,
@@ -291,6 +292,7 @@ export default function App() {
           onCreateTeam={createTeam}
           onJoinTeam={joinTeam}
           onBuzz={buzz}
+          onSendHostDm={sendHostDm}
         />
       )}
 

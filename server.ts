@@ -201,7 +201,12 @@ function broadcastBuzzEvent(room: ServerRoom, entry: BuzzEntry): void {
 
 function notifyDirectMessage(room: ServerRoom, entry: DirectMessage): void {
   for (const client of room.clients.values()) {
-    if (client.role === 'host' || (client.role === 'player' && client.teamId === entry.targetTeamId)) {
+    const isHostRecipient = entry.senderRole === 'player' && client.role === 'host';
+    const isPlayerRecipient =
+      entry.senderRole === 'host' &&
+      client.role === 'player' &&
+      client.teamId === entry.targetTeamId;
+    if (isHostRecipient || isPlayerRecipient) {
       sendToClient(client, {
         type: 'room:direct_message',
         entry,
@@ -432,6 +437,39 @@ function handleClientMessage(client: ConnectedClient, raw: string): void {
       return;
     }
 
+    case 'player:send_host_dm': {
+      if (client.role !== 'player') return;
+      if (!client.teamId) {
+        sendToClient(client, {
+          type: 'room:error',
+          message: 'Enter your nickname before messaging the host.',
+        });
+        return;
+      }
+      const team = room.teams.get(client.teamId);
+      if (!team) return;
+
+      const cleanText = (msg.text ?? '').trim().slice(0, 200);
+      if (!cleanText) return;
+
+      const entry: DirectMessage = {
+        id: `msg-${crypto.randomUUID().slice(0, 8)}`,
+        targetTeamId: team.id,
+        targetName: team.name,
+        senderRole: 'player',
+        senderName: client.playerName || team.name,
+        text: cleanText,
+        timestamp: Date.now(),
+      };
+      room.directMessages.push(entry);
+      if (room.directMessages.length > 100) {
+        room.directMessages = room.directMessages.slice(-100);
+      }
+      notifyDirectMessage(room, entry);
+      broadcastRoomState(room);
+      return;
+    }
+
     default: {
       if (client.role !== 'host') {
         sendToClient(client, { type: 'room:error', message: 'Host privileges required.' });
@@ -629,6 +667,8 @@ function handleClientMessage(client: ConnectedClient, raw: string): void {
             id: `msg-${crypto.randomUUID().slice(0, 8)}`,
             targetTeamId: targetTeam.id,
             targetName: targetTeam.name,
+            senderRole: 'host',
+            senderName: 'Host',
             text: cleanText,
             timestamp: Date.now(),
           };
