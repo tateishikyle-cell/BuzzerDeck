@@ -1,12 +1,18 @@
 import React, { useState } from 'react';
 import {
+  Ban,
   Check,
   Copy,
   ExternalLink,
   Flag,
   Lock,
+  Megaphone,
   RotateCcw,
+  Send,
+  Trash2,
   Unlock,
+  UserX,
+  Users,
   Volume2,
   VolumeX,
   X,
@@ -29,6 +35,11 @@ interface HostViewProps {
   onSetTimer: (timerDurationSec: number) => void;
   onAdjustScore: (teamId: string, delta: number) => void;
   onRemoveTeam: (teamId: string) => void;
+  onTogglePlayerMute: (clientId: string, muted: boolean) => void;
+  onBanPlayer: (clientId: string) => void;
+  onUnbanPlayer: (clientId: string) => void;
+  onSendMessage: (text: string) => void;
+  onClearMessages: () => void;
   onEndGame: () => void;
   onResetGame: () => void;
 }
@@ -45,11 +56,17 @@ export const HostView: React.FC<HostViewProps> = ({
   onSetTimer,
   onAdjustScore,
   onRemoveTeam,
+  onTogglePlayerMute,
+  onBanPlayer,
+  onUnbanPlayer,
+  onSendMessage,
+  onClearMessages,
   onEndGame,
   onResetGame,
 }) => {
   const [copiedType, setCopiedType] = useState<'code' | 'player' | 'stage' | null>(null);
   const [muted, setMuted] = useState(() => soundFx.isMuted());
+  const [messageInput, setMessageInput] = useState('');
 
   const playerUrl = `${window.location.origin}/?room=${snapshot.roomCode}&role=player`;
   const stageUrl = `${window.location.origin}/?room=${snapshot.roomCode}&role=stage`;
@@ -110,7 +127,7 @@ export const HostView: React.FC<HostViewProps> = ({
               {snapshot.title}
             </h1>
             <p className="text-xs text-slate-400 tabular-nums">
-              Host Controls · {snapshot.teams.length} teams · Round {snapshot.roundNumber}
+              Host Controls · {snapshot.playerCount} {snapshot.playerCount === 1 ? 'player' : 'players'} · Round {snapshot.roundNumber}
               {!connected && (
                 <span className="text-amber-300">
                   {' '}· {reconnecting ? 'Reconnecting...' : 'Offline'}
@@ -259,10 +276,10 @@ export const HostView: React.FC<HostViewProps> = ({
             <div className="mt-6 border-t border-white/10 pt-5">
               <div className="flex items-center justify-between gap-2">
                 <h3 className="text-sm font-semibold text-white">
-                  Buzzed Teams
+                  Buzz Queue
                 </h3>
                 <span className="font-mono text-xs text-slate-400 tabular-nums">
-                  {snapshot.buzzQueue.length} {snapshot.buzzQueue.length === 1 ? 'team' : 'teams'}
+                  {snapshot.buzzQueue.length} buzzed
                 </span>
               </div>
 
@@ -271,7 +288,7 @@ export const HostView: React.FC<HostViewProps> = ({
                   <Zap className="mx-auto h-6 w-6 text-slate-500" aria-hidden="true" />
                   <p className="mt-2 text-xs font-medium text-slate-300">
                     {snapshot.status === 'ARMED'
-                      ? 'Waiting for a team to buzz in...'
+                      ? 'Waiting for someone to buzz in...'
                       : 'Click "Arm Buzzers" to open the round.'}
                   </p>
                 </div>
@@ -303,9 +320,11 @@ export const HostView: React.FC<HostViewProps> = ({
                               <span className="truncate text-base font-bold text-white">
                                 {entry.teamName}
                               </span>
-                              <span className="text-xs text-slate-400">
-                                ({entry.playerName})
-                              </span>
+                              {!entry.isSolo && entry.playerName !== entry.teamName && (
+                                <span className="text-xs text-slate-400">
+                                  ({entry.playerName})
+                                </span>
+                              )}
                             </div>
                             <p className="font-mono text-xs text-slate-400 tabular-nums">
                               {(entry.elapsedMs / 1000).toFixed(2)}s
@@ -371,19 +390,203 @@ export const HostView: React.FC<HostViewProps> = ({
               </button>
             </div>
           </section>
+
+          {/* Host-Only Contestant Messaging */}
+          <section className="rounded-xl border border-white/12 bg-[#12192B] p-6">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Megaphone className="h-4 w-4 text-amber-400 shrink-0" aria-hidden="true" />
+                <h3 className="font-display text-base font-bold text-white">
+                  Message Contestants
+                </h3>
+              </div>
+              {snapshot.messages.length > 0 && (
+                <button
+                  type="button"
+                  onClick={onClearMessages}
+                  className="inline-flex items-center gap-1 text-xs font-medium text-slate-400 hover:text-slate-200 transition-colors"
+                >
+                  <Trash2 className="h-3 w-3" aria-hidden="true" />
+                  <span>Clear</span>
+                </button>
+              )}
+            </div>
+            <p className="mt-1 text-xs text-slate-400">
+              Only the host can send announcements to players and the big screen.
+            </p>
+
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                const clean = messageInput.trim();
+                if (!clean) return;
+                onSendMessage(clean);
+                setMessageInput('');
+              }}
+              className="mt-4 flex flex-col gap-2.5 sm:flex-row"
+            >
+              <label htmlFor="host-message-input" className="sr-only">
+                Message to contestants
+              </label>
+              <input
+                id="host-message-input"
+                type="text"
+                value={messageInput}
+                onChange={(e) => setMessageInput(e.target.value)}
+                maxLength={200}
+                placeholder="Type an announcement for contestants..."
+                className="flex-1 rounded-lg border border-white/15 bg-[#0B101E] px-4 py-2.5 text-sm text-white placeholder:text-slate-500 focus:border-amber-400 focus:outline-none"
+              />
+              <button
+                type="submit"
+                disabled={!messageInput.trim()}
+                className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-amber-500 px-5 py-2.5 text-xs font-bold text-slate-950 hover:bg-amber-400 disabled:opacity-40 transition-colors whitespace-nowrap shrink-0"
+              >
+                <Send className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Send Message</span>
+              </button>
+            </form>
+
+            {snapshot.messages.length > 0 && (
+              <div className="mt-4 max-h-40 space-y-2 overflow-y-auto border-t border-white/10 pt-3">
+                {[...snapshot.messages].reverse().map((m) => (
+                  <div
+                    key={m.id}
+                    className="flex items-start justify-between gap-3 rounded-lg border border-white/10 bg-[#0B101E] px-3.5 py-2.5"
+                  >
+                    <p className="text-xs text-slate-100 break-words">{m.text}</p>
+                    <span className="font-mono text-[11px] text-slate-500 shrink-0 tabular-nums">
+                      {new Date(m.timestamp).toLocaleTimeString([], {
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      })}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
         </div>
 
-        {/* Right: Real-Time Leaderboard (5 cols) */}
-        <div className="lg:col-span-5">
+        {/* Right: Real-Time Leaderboard & Players Moderation (5 cols) */}
+        <div className="space-y-6 lg:col-span-5">
           <LeaderboardPanel
             teams={snapshot.teams}
             history={snapshot.history}
             status={snapshot.status}
             buzzQueue={snapshot.buzzQueue}
+            playerCount={snapshot.playerCount}
             isHost
             onAdjustScore={onAdjustScore}
             onRemoveTeam={onRemoveTeam}
           />
+
+          <section className="rounded-xl border border-white/10 bg-[#12192B]">
+            <div className="flex items-center justify-between gap-3 border-b border-white/10 px-5 py-4">
+              <div className="flex items-center gap-2.5">
+                <Users className="h-4 w-4 text-amber-400 shrink-0" aria-hidden="true" />
+                <h2 className="font-display text-base font-semibold text-white">
+                  Players
+                </h2>
+              </div>
+              <span className="font-mono text-xs text-slate-400 tabular-nums">
+                {snapshot.playerCount} connected
+              </span>
+            </div>
+
+            {snapshot.players.length === 0 ? (
+              <div className="px-5 py-8 text-center">
+                <p className="text-xs font-medium text-slate-300">No players connected</p>
+                <p className="mt-1 text-xs text-slate-400">
+                  Connected players appear here with buzzer and room ban controls.
+                </p>
+              </div>
+            ) : (
+              <div className="divide-y divide-white/8">
+                {snapshot.players.map((p) => {
+                  const palette = p.teamColor ? getTeamPalette(p.teamColor) : null;
+                  return (
+                    <div
+                      key={p.clientId}
+                      className="flex flex-wrap items-center justify-between gap-3 px-5 py-3"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        {palette && (
+                          <span className={`h-2.5 w-2.5 shrink-0 rounded-sm ${palette.swatch}`} />
+                        )}
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2">
+                            <span className="truncate text-sm font-semibold text-white">
+                              {p.name}
+                            </span>
+                            {p.buzzerMuted && (
+                              <span className="rounded bg-rose-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-rose-300">
+                                Buzzer Banned
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-xs text-slate-400 truncate">
+                            {p.teamName ? `Team: ${p.teamName}` : p.teamId ? 'Solo' : 'Entering nickname'}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => onTogglePlayerMute(p.clientId, !p.buzzerMuted)}
+                          title={p.buzzerMuted ? 'Allow player to buzz again' : 'Ban player from using buzzer'}
+                          className={`inline-flex items-center gap-1 rounded-md border px-2.5 py-1.5 text-xs font-medium transition-colors ${
+                            p.buzzerMuted
+                              ? 'border-emerald-500/40 bg-emerald-500/12 text-emerald-300 hover:bg-emerald-500/20'
+                              : 'border-white/12 bg-[#0B101E] text-slate-200 hover:border-amber-400/50 hover:text-amber-300'
+                          }`}
+                        >
+                          <Ban className="h-3 w-3" aria-hidden="true" />
+                          <span>{p.buzzerMuted ? 'Allow Buzzer' : 'Ban Buzzer'}</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => onBanPlayer(p.clientId)}
+                          title="Ban player from the room"
+                          className="inline-flex items-center gap-1 rounded-md border border-rose-500/35 bg-rose-500/10 px-2.5 py-1.5 text-xs font-medium text-rose-300 hover:bg-rose-500/20 transition-colors"
+                        >
+                          <UserX className="h-3 w-3" aria-hidden="true" />
+                          <span>Ban Room</span>
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            {snapshot.bannedPlayers.length > 0 && (
+              <div className="border-t border-white/10 px-5 py-3.5">
+                <p className="text-xs font-semibold text-slate-400">
+                  Banned from Room ({snapshot.bannedPlayers.length})
+                </p>
+                <div className="mt-2 space-y-1.5">
+                  {snapshot.bannedPlayers.map((bp) => (
+                    <div
+                      key={bp.clientId}
+                      className="flex items-center justify-between gap-2 rounded-lg border border-white/10 bg-[#0B101E] px-3 py-2 text-xs"
+                    >
+                      <span className="truncate text-slate-300">{bp.name}</span>
+                      <button
+                        type="button"
+                        onClick={() => onUnbanPlayer(bp.clientId)}
+                        className="font-semibold text-amber-400 hover:text-amber-300 shrink-0"
+                      >
+                        Unban
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </section>
         </div>
       </div>
     </main>

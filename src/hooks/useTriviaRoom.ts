@@ -25,9 +25,11 @@ export interface UseTriviaRoomReturn {
   connected: boolean;
   reconnecting: boolean;
   error: string | null;
+  bannedMessage: string | null;
   lastBuzz: BuzzEntry | null;
   remainingMs: number | null;
   clearError: () => void;
+  joinSolo: (playerName: string) => void;
   createTeam: (teamName: string, color: TeamColorKey, playerName: string) => void;
   joinTeam: (teamId: string, playerName: string) => void;
   buzz: () => void;
@@ -38,6 +40,11 @@ export interface UseTriviaRoomReturn {
   setTimer: (timerDurationSec: number) => void;
   adjustScore: (teamId: string, delta: number) => void;
   removeTeam: (teamId: string) => void;
+  togglePlayerMute: (clientId: string, muted: boolean) => void;
+  banPlayer: (clientId: string) => void;
+  unbanPlayer: (clientId: string) => void;
+  sendMessageToContestants: (text: string) => void;
+  clearHostMessages: () => void;
   endGame: () => void;
   resetGame: () => void;
 }
@@ -52,6 +59,7 @@ export function useTriviaRoom(
   const [connected, setConnected] = useState(false);
   const [reconnecting, setReconnecting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [bannedMessage, setBannedMessage] = useState<string | null>(null);
   const [lastBuzz, setLastBuzz] = useState<BuzzEntry | null>(null);
   const [remainingMs, setRemainingMs] = useState<number | null>(null);
 
@@ -59,6 +67,7 @@ export function useTriviaRoom(
   const reconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastSecondTickRef = useRef<number | null>(null);
   const prevStatusRef = useRef<string | null>(null);
+  const bannedRef = useRef(false);
 
   const sendMessage = useCallback((msg: ClientToServerMessage) => {
     const ws = wsRef.current;
@@ -69,14 +78,18 @@ export function useTriviaRoom(
 
   useEffect(() => {
     if (!roomCode) {
+      bannedRef.current = false;
       setSnapshot(null);
       setConnected(false);
       setReconnecting(false);
+      setBannedMessage(null);
       return;
     }
 
     let cancelled = false;
     let attempt = 0;
+    bannedRef.current = false;
+    setBannedMessage(null);
     const clientId = getOrCreateClientId(roomCode, role);
 
     const connect = () => {
@@ -121,6 +134,15 @@ export function useTriviaRoom(
           } else if (parsed.type === 'room:buzz_event') {
             setLastBuzz(parsed.entry);
             soundFx.playBuzz();
+          } else if (parsed.type === 'room:host_message') {
+            soundFx.playTick();
+          } else if (parsed.type === 'room:banned') {
+            bannedRef.current = true;
+            setBannedMessage(parsed.message);
+            setError(parsed.message);
+            setSnapshot(null);
+            setConnected(false);
+            setReconnecting(false);
           } else if (parsed.type === 'room:error') {
             setError(parsed.message);
           }
@@ -130,7 +152,7 @@ export function useTriviaRoom(
       };
 
       ws.onclose = () => {
-        if (cancelled) return;
+        if (cancelled || bannedRef.current) return;
         setConnected(false);
         setReconnecting(true);
         const delay = Math.min(4000, 500 * Math.pow(1.5, attempt));
@@ -181,6 +203,10 @@ export function useTriviaRoom(
 
   const clearError = useCallback(() => setError(null), []);
 
+  const joinSolo = useCallback((playerName: string) => {
+    sendMessage({ type: 'player:join_solo', playerName });
+  }, [sendMessage]);
+
   const createTeam = useCallback((teamName: string, color: TeamColorKey, playerName: string) => {
     sendMessage({ type: 'team:create', teamName, color, playerName });
   }, [sendMessage]);
@@ -226,6 +252,26 @@ export function useTriviaRoom(
     sendMessage({ type: 'host:remove_team', teamId });
   }, [sendMessage]);
 
+  const togglePlayerMute = useCallback((clientId: string, muted: boolean) => {
+    sendMessage({ type: 'host:toggle_player_mute', clientId, muted });
+  }, [sendMessage]);
+
+  const banPlayer = useCallback((clientId: string) => {
+    sendMessage({ type: 'host:ban_player', clientId });
+  }, [sendMessage]);
+
+  const unbanPlayer = useCallback((clientId: string) => {
+    sendMessage({ type: 'host:unban_player', clientId });
+  }, [sendMessage]);
+
+  const sendMessageToContestants = useCallback((text: string) => {
+    sendMessage({ type: 'host:send_message', text });
+  }, [sendMessage]);
+
+  const clearHostMessages = useCallback(() => {
+    sendMessage({ type: 'host:clear_messages' });
+  }, [sendMessage]);
+
   const endGame = useCallback(() => {
     sendMessage({ type: 'host:end_game' });
   }, [sendMessage]);
@@ -239,9 +285,11 @@ export function useTriviaRoom(
     connected,
     reconnecting,
     error,
+    bannedMessage,
     lastBuzz,
     remainingMs,
     clearError,
+    joinSolo,
     createTeam,
     joinTeam,
     buzz,
@@ -252,6 +300,11 @@ export function useTriviaRoom(
     setTimer,
     adjustScore,
     removeTeam,
+    togglePlayerMute,
+    banPlayer,
+    unbanPlayer,
+    sendMessageToContestants,
+    clearHostMessages,
     endGame,
     resetGame,
   };

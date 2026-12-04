@@ -16,6 +16,26 @@ export interface TeamMember {
   connected: boolean;
 }
 
+export interface RoomPlayer {
+  clientId: string;
+  name: string;
+  teamId: string | null;
+  teamName: string | null;
+  teamColor: TeamColorKey | null;
+  buzzerMuted: boolean;
+}
+
+export interface BannedPlayer {
+  clientId: string;
+  name: string;
+}
+
+export interface HostMessage {
+  id: string;
+  text: string;
+  timestamp: number;
+}
+
 export interface TeamState {
   id: string;
   name: string;
@@ -25,6 +45,7 @@ export interface TeamState {
   lastDelta: number;
   members: TeamMember[];
   roundStatus: 'idle' | 'correct' | 'wrong' | null;
+  isSolo?: boolean;
 }
 
 export interface BuzzEntry {
@@ -34,6 +55,7 @@ export interface BuzzEntry {
   teamColor: TeamColorKey;
   elapsedMs: number;
   status: 'waiting' | 'answering' | 'wrong' | 'correct';
+  isSolo?: boolean;
 }
 
 export interface ScoreLogItem {
@@ -55,12 +77,17 @@ export interface RoomSnapshot {
   armedAt: number;
   timerDurationSec: number;
   timerEndsAt: number | null;
+  playerCount: number;
+  players: RoomPlayer[];
+  bannedPlayers: BannedPlayer[];
+  messages: HostMessage[];
   teams: TeamState[];
   buzzQueue: BuzzEntry[];
   history: ScoreLogItem[];
   yourClientId: string;
   yourTeamId: string | null;
   yourRole: ClientRole;
+  yourBuzzerMuted: boolean;
 }
 
 export type ClientToServerMessage =
@@ -71,6 +98,10 @@ export type ClientToServerMessage =
       clientId: string;
       hostToken?: string;
       playerName?: string;
+    }
+  | {
+      type: 'player:join_solo';
+      playerName: string;
     }
   | {
       type: 'team:create';
@@ -114,6 +145,26 @@ export type ClientToServerMessage =
       teamId: string;
     }
   | {
+      type: 'host:toggle_player_mute';
+      clientId: string;
+      muted: boolean;
+    }
+  | {
+      type: 'host:ban_player';
+      clientId: string;
+    }
+  | {
+      type: 'host:unban_player';
+      clientId: string;
+    }
+  | {
+      type: 'host:send_message';
+      text: string;
+    }
+  | {
+      type: 'host:clear_messages';
+    }
+  | {
       type: 'host:end_game';
     }
   | {
@@ -128,6 +179,14 @@ export type ServerToClientMessage =
   | {
       type: 'room:buzz_event';
       entry: BuzzEntry;
+    }
+  | {
+      type: 'room:host_message';
+      entry: HostMessage;
+    }
+  | {
+      type: 'room:banned';
+      message: string;
     }
   | {
       type: 'room:error';

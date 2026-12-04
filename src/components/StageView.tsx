@@ -1,5 +1,5 @@
 import React from 'react';
-import { Award, Lock, Trophy, Unlock, Zap } from 'lucide-react';
+import { Award, Lock, Megaphone, Trophy, Unlock, Zap } from 'lucide-react';
 import { getTeamPalette } from '../lib/teamColors.ts';
 import type { RoomSnapshot } from '../types/trivia.ts';
 import { LeaderboardPanel } from './LeaderboardPanel.tsx';
@@ -25,7 +25,7 @@ export const StageView: React.FC<StageViewProps> = ({ snapshot, remainingMs }) =
       <div className="flex flex-wrap items-center justify-between gap-6 border-b border-white/10 pb-6">
         <div>
           <p className="text-xs font-semibold text-amber-400">
-            Big Screen Live Display · {snapshot.teams.length} Teams Connected
+            Big Screen Live Display · {snapshot.playerCount} {snapshot.playerCount === 1 ? 'Player' : 'Players'} Connected
           </p>
           <h1 className="mt-1 font-display text-3xl font-bold text-white">
             {snapshot.title}
@@ -51,6 +51,23 @@ export const StageView: React.FC<StageViewProps> = ({ snapshot, remainingMs }) =
           </div>
         </div>
       </div>
+
+      {snapshot.messages.length > 0 && (
+        <section
+          aria-label="Host Announcement"
+          className="mt-6 flex items-center gap-3 rounded-xl border border-amber-400/35 bg-amber-500/10 px-6 py-4"
+        >
+          <Megaphone className="h-5 w-5 text-amber-400 shrink-0" aria-hidden="true" />
+          <div className="min-w-0">
+            <span className="block text-[11px] font-semibold uppercase tracking-wide text-amber-300">
+              Message from Host
+            </span>
+            <p className="text-lg font-semibold text-white break-words">
+              {snapshot.messages[snapshot.messages.length - 1].text}
+            </p>
+          </div>
+        </section>
+      )}
 
       {snapshot.status === 'GAME_OVER' ? (
         <section className="mt-10">
@@ -104,6 +121,7 @@ export const StageView: React.FC<StageViewProps> = ({ snapshot, remainingMs }) =
               history={snapshot.history}
               status={snapshot.status}
               buzzQueue={snapshot.buzzQueue}
+              playerCount={snapshot.playerCount}
             />
           </div>
         </section>
@@ -145,9 +163,11 @@ export const StageView: React.FC<StageViewProps> = ({ snapshot, remainingMs }) =
                 <h2 className="mt-2 font-display text-4xl font-extrabold text-white sm:text-5xl">
                   {activeBuzzer.teamName}
                 </h2>
-                <p className="mt-2 text-base text-slate-300">
-                  Buzzed by {activeBuzzer.playerName}
-                </p>
+                {!activeBuzzer.isSolo && activeBuzzer.playerName !== activeBuzzer.teamName && (
+                  <p className="mt-2 text-base text-slate-300">
+                    Buzzed by {activeBuzzer.playerName}
+                  </p>
+                )}
               </div>
             ) : snapshot.status === 'ARMED' ? (
               <div className="mt-6 flex min-h-[260px] flex-col items-center justify-center rounded-xl border border-amber-400/35 bg-amber-500/8 p-8 text-center">
@@ -207,6 +227,7 @@ export const StageView: React.FC<StageViewProps> = ({ snapshot, remainingMs }) =
               history={snapshot.history}
               status={snapshot.status}
               buzzQueue={snapshot.buzzQueue}
+              playerCount={snapshot.playerCount}
             />
           </div>
         </div>

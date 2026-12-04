@@ -5,15 +5,21 @@ import { fileURLToPath } from 'node:url';
 import express from 'express';
 import { WebSocket, WebSocketServer } from 'ws';
 import type {
+  BannedPlayer,
   BuzzEntry,
   BuzzerStatus,
   ClientRole,
   ClientToServerMessage,
+  HostMessage,
+  RoomPlayer,
   RoomSnapshot,
   ScoreLogItem,
   ServerToClientMessage,
+  TeamColorKey,
   TeamState,
 } from './src/types/trivia.ts';
+
+const SOLO_COLOR_ORDER: TeamColorKey[] = ['amber', 'sky', 'emerald', 'rose', 'indigo', 'orange'];
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -40,6 +46,9 @@ interface ServerRoom {
   teams: Map<string, TeamState>;
   buzzQueue: BuzzEntry[];
   history: ScoreLogItem[];
+  messages: HostMessage[];
+  mutedClientIds: Set<string>;
+  bannedClientIds: Map<string, string>;
   clients: Map<string, ConnectedClient>;
   timerHandle: ReturnType<typeof setTimeout> | null;
   lastActivityAt: number;
@@ -109,12 +118,31 @@ function resumeRoomTimer(room: ServerRoom): void {
 
 function buildSnapshotForClient(room: ServerRoom, client: ConnectedClient): RoomSnapshot {
   let hostConnected = false;
+  const players: RoomPlayer[] = [];
+
   for (const c of room.clients.values()) {
-    if (c.role === 'host' && c.ws.readyState === WebSocket.OPEN) {
+    if (c.ws.readyState !== WebSocket.OPEN) continue;
+    if (c.role === 'host') {
       hostConnected = true;
-      break;
+    } else if (c.role === 'player') {
+      const team = c.teamId ? room.teams.get(c.teamId) : undefined;
+      players.push({
+        clientId: c.clientId,
+        name: c.playerName || team?.name || 'Unnamed',
+        teamId: team ? team.id : null,
+        teamName: team && !team.isSolo ? team.name : null,
+        teamColor: team ? team.color : null,
+        buzzerMuted: room.mutedClientIds.has(c.clientId),
+      });
     }
   }
+
+  players.sort((a, b) => a.name.localeCompare(b.name));
+
+  const bannedPlayers: BannedPlayer[] =
+    client.role === 'host'
+      ? Array.from(room.bannedClientIds.entries()).map(([clientId, name]) => ({ clientId, name }))
+      : [];
 
   return {
     roomCode: room.roomCode,
@@ -125,12 +153,17 @@ function buildSnapshotForClient(room: ServerRoom, client: ConnectedClient): Room
     armedAt: room.armedAt,
     timerDurationSec: room.timerDurationSec,
     timerEndsAt: room.timerEndsAt,
+    playerCount: players.length,
+    players,
+    bannedPlayers,
+    messages: room.messages,
     teams: getSortedTeams(room),
     buzzQueue: room.buzzQueue,
     history: room.history,
     yourClientId: client.clientId,
     yourTeamId: client.teamId,
     yourRole: client.role,
+    yourBuzzerMuted: room.mutedClientIds.has(client.clientId),
   };
 }
 
@@ -159,6 +192,15 @@ function broadcastBuzzEvent(room: ServerRoom, entry: BuzzEntry): void {
   }
 }
 
+function broadcastHostMessage(room: ServerRoom, entry: HostMessage): void {
+  for (const client of room.clients.values()) {
+    sendToClient(client, {
+      type: 'room:host_message',
+      entry,
+    });
+  }
+}
+
 function armBuzzers(room: ServerRoom): void {
   clearRoomTimer(room);
   const sorted = getSortedTeams(room);
@@ -180,6 +222,49 @@ function armBuzzers(room: ServerRoom): void {
   broadcastRoomState(room);
 }
 
+function leavePreviousTeam(room: ServerRoom, teamId: string | null, clientId: string): void {
+  if (!teamId) return;
+  const oldTeam = room.teams.get(teamId);
+  if (!oldTeam) return;
+  oldTeam.members = oldTeam.members.filter((m) => m.clientId !== clientId);
+  if (oldTeam.isSolo && oldTeam.members.length === 0) {
+    room.teams.delete(oldTeam.id);
+    room.buzzQueue = room.buzzQueue.filter((b) => b.teamId !== oldTeam.id);
+  }
+}
+
+function createOrUpdateSoloEntry(room: ServerRoom, clientId: string, cleanPlayer: string): TeamState {
+  const soloId = `solo-${clientId}`;
+  const existing = room.teams.get(soloId);
+  if (existing) {
+    existing.name = cleanPlayer;
+    existing.isSolo = true;
+    const member = existing.members.find((m) => m.clientId === clientId);
+    if (member) {
+      member.name = cleanPlayer;
+      member.connected = true;
+    } else {
+      existing.members.push({ clientId, name: cleanPlayer, connected: true });
+    }
+    return existing;
+  }
+
+  const color = SOLO_COLOR_ORDER[room.teams.size % SOLO_COLOR_ORDER.length];
+  const soloTeam: TeamState = {
+    id: soloId,
+    name: cleanPlayer,
+    color,
+    score: 0,
+    previousRank: room.teams.size + 1,
+    lastDelta: 0,
+    members: [{ clientId, name: cleanPlayer, connected: true }],
+    roundStatus: null,
+    isSolo: true,
+  };
+  room.teams.set(soloId, soloTeam);
+  return soloTeam;
+}
+
 function handleClientMessage(client: ConnectedClient, raw: string): void {
   let msg: ClientToServerMessage;
   try {
@@ -198,24 +283,42 @@ function handleClientMessage(client: ConnectedClient, raw: string): void {
   room.lastActivityAt = Date.now();
 
   switch (msg.type) {
+    case 'player:join_solo': {
+      const cleanPlayer = (msg.playerName ?? '').trim().slice(0, 24);
+      if (!cleanPlayer) {
+        sendToClient(client, { type: 'room:error', message: 'Please enter your nickname to join.' });
+        return;
+      }
+
+      const soloId = `solo-${client.clientId}`;
+      if (client.teamId && client.teamId !== soloId) {
+        leavePreviousTeam(room, client.teamId, client.clientId);
+      }
+
+      const soloTeam = createOrUpdateSoloEntry(room, client.clientId, cleanPlayer);
+      client.teamId = soloTeam.id;
+      client.playerName = cleanPlayer;
+      broadcastRoomState(room);
+      return;
+    }
+
     case 'team:create': {
       const cleanTeam = msg.teamName.trim().slice(0, 28);
-      const cleanPlayer = msg.playerName.trim().slice(0, 24) || 'Player';
+      const cleanPlayer = (msg.playerName ?? '').trim().slice(0, 24);
+      if (!cleanPlayer) {
+        sendToClient(client, { type: 'room:error', message: 'Please enter your nickname to join.' });
+        return;
+      }
       if (!cleanTeam) {
         sendToClient(client, { type: 'room:error', message: 'Please enter a team name.' });
         return;
       }
 
-      if (client.teamId) {
-        const oldTeam = room.teams.get(client.teamId);
-        if (oldTeam) {
-          oldTeam.members = oldTeam.members.filter((m) => m.clientId !== client.clientId);
-        }
-      }
+      leavePreviousTeam(room, client.teamId, client.clientId);
 
       let existingTeam: TeamState | undefined;
       for (const t of room.teams.values()) {
-        if (t.name.toLowerCase() === cleanTeam.toLowerCase()) {
+        if (!t.isSolo && t.name.toLowerCase() === cleanTeam.toLowerCase()) {
           existingTeam = t;
           break;
         }
@@ -242,6 +345,7 @@ function handleClientMessage(client: ConnectedClient, raw: string): void {
           lastDelta: 0,
           members: [{ clientId: client.clientId, name: cleanPlayer, connected: true }],
           roundStatus: null,
+          isSolo: false,
         };
         room.teams.set(teamId, newTeam);
         client.teamId = teamId;
@@ -253,18 +357,19 @@ function handleClientMessage(client: ConnectedClient, raw: string): void {
     }
 
     case 'team:join': {
-      const cleanPlayer = msg.playerName.trim().slice(0, 24) || 'Player';
+      const cleanPlayer = (msg.playerName ?? '').trim().slice(0, 24);
+      if (!cleanPlayer) {
+        sendToClient(client, { type: 'room:error', message: 'Please enter your nickname to join.' });
+        return;
+      }
       const targetTeam = room.teams.get(msg.teamId);
-      if (!targetTeam) {
+      if (!targetTeam || targetTeam.isSolo) {
         sendToClient(client, { type: 'room:error', message: 'Selected team no longer exists.' });
         return;
       }
 
       if (client.teamId && client.teamId !== targetTeam.id) {
-        const oldTeam = room.teams.get(client.teamId);
-        if (oldTeam) {
-          oldTeam.members = oldTeam.members.filter((m) => m.clientId !== client.clientId);
-        }
+        leavePreviousTeam(room, client.teamId, client.clientId);
       }
 
       const existingMember = targetTeam.members.find((m) => m.clientId === client.clientId);
@@ -282,6 +387,13 @@ function handleClientMessage(client: ConnectedClient, raw: string): void {
 
     case 'player:buzz': {
       if (room.status !== 'ARMED') return;
+      if (room.mutedClientIds.has(client.clientId)) {
+        sendToClient(client, {
+          type: 'room:error',
+          message: 'Your buzzer has been disabled by the host.',
+        });
+        return;
+      }
       if (!client.teamId) return;
       const team = room.teams.get(client.teamId);
       if (!team) return;
@@ -294,10 +406,11 @@ function handleClientMessage(client: ConnectedClient, raw: string): void {
       const entry: BuzzEntry = {
         teamId: team.id,
         teamName: team.name,
-        playerName: client.playerName || 'Player',
+        playerName: client.playerName || team.name,
         teamColor: team.color,
         elapsedMs: Math.max(0, Date.now() - room.armedAt),
         status: hasActiveAnswerer ? 'waiting' : 'answering',
+        isSolo: team.isSolo,
       };
 
       room.buzzQueue.push(entry);
@@ -441,6 +554,84 @@ function handleClientMessage(client: ConnectedClient, raw: string): void {
           return;
         }
 
+        case 'host:toggle_player_mute': {
+          const targetId = msg.clientId;
+          if (!targetId || targetId === client.clientId) return;
+          if (msg.muted) {
+            room.mutedClientIds.add(targetId);
+          } else {
+            room.mutedClientIds.delete(targetId);
+          }
+          broadcastRoomState(room);
+          return;
+        }
+
+        case 'host:ban_player': {
+          const targetId = msg.clientId;
+          if (!targetId || targetId === client.clientId) return;
+          const targetClient = room.clients.get(targetId);
+          if (targetClient && targetClient.role === 'host') return;
+
+          let playerName = targetClient?.playerName?.trim() || '';
+          for (const team of room.teams.values()) {
+            const member = team.members.find((m) => m.clientId === targetId);
+            if (member) {
+              if (!playerName) playerName = member.name;
+              team.members = team.members.filter((m) => m.clientId !== targetId);
+              if (team.isSolo && team.members.length === 0) {
+                room.teams.delete(team.id);
+                room.buzzQueue = room.buzzQueue.filter((b) => b.teamId !== team.id);
+              }
+            }
+          }
+
+          room.mutedClientIds.delete(targetId);
+          room.bannedClientIds.set(targetId, playerName || 'Player');
+
+          if (targetClient) {
+            sendToClient(targetClient, {
+              type: 'room:banned',
+              message: 'You have been banned from this room by the host.',
+            });
+            room.clients.delete(targetId);
+            targetClient.ws.close(4003, 'Banned by host');
+          }
+
+          broadcastRoomState(room);
+          return;
+        }
+
+        case 'host:unban_player': {
+          const targetId = msg.clientId;
+          if (!targetId) return;
+          room.bannedClientIds.delete(targetId);
+          broadcastRoomState(room);
+          return;
+        }
+
+        case 'host:send_message': {
+          const cleanText = (msg.text ?? '').trim().slice(0, 200);
+          if (!cleanText) return;
+          const entry: HostMessage = {
+            id: `msg-${crypto.randomUUID().slice(0, 8)}`,
+            text: cleanText,
+            timestamp: Date.now(),
+          };
+          room.messages.push(entry);
+          if (room.messages.length > 25) {
+            room.messages = room.messages.slice(-25);
+          }
+          broadcastHostMessage(room, entry);
+          broadcastRoomState(room);
+          return;
+        }
+
+        case 'host:clear_messages': {
+          room.messages = [];
+          broadcastRoomState(room);
+          return;
+        }
+
         case 'host:end_game': {
           clearRoomTimer(room);
           room.timerEndsAt = null;
@@ -502,6 +693,9 @@ async function startServer(): Promise<void> {
       teams: new Map(),
       buzzQueue: [],
       history: [],
+      messages: [],
+      mutedClientIds: new Set(),
+      bannedClientIds: new Map(),
       clients: new Map(),
       timerHandle: null,
       lastActivityAt: Date.now(),
@@ -566,19 +760,42 @@ async function startServer(): Promise<void> {
           }
         }
 
+        const clientId = parsed.clientId || crypto.randomUUID();
+        if (parsed.role !== 'host' && room.bannedClientIds.has(clientId)) {
+          ws.send(JSON.stringify({
+            type: 'room:banned',
+            message: 'You have been banned from this room by the host.',
+          }));
+          ws.close(4003, 'Banned from room');
+          return;
+        }
+
+        const incomingNick = (parsed.playerName ?? '').trim().slice(0, 24);
         let restoredTeamId: string | null = null;
-        let restoredPlayerName = parsed.playerName?.trim() || 'Player';
+        let restoredPlayerName = incomingNick;
+
         for (const team of room.teams.values()) {
-          const member = team.members.find((m) => m.clientId === parsed.clientId);
+          const member = team.members.find((m) => m.clientId === clientId);
           if (member) {
             member.connected = true;
+            if (incomingNick) {
+              member.name = incomingNick;
+              if (team.isSolo) {
+                team.name = incomingNick;
+              }
+            }
             restoredTeamId = team.id;
             restoredPlayerName = member.name;
             break;
           }
         }
 
-        const clientId = parsed.clientId || crypto.randomUUID();
+        if (!restoredTeamId && parsed.role === 'player' && incomingNick) {
+          const soloTeam = createOrUpdateSoloEntry(room, clientId, incomingNick);
+          restoredTeamId = soloTeam.id;
+          restoredPlayerName = incomingNick;
+        }
+
         joinedClient = {
           ws,
           clientId,

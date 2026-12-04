@@ -12,6 +12,7 @@ interface ActiveSession {
   roomCode: string;
   role: ClientRole;
   hostToken?: string;
+  playerName?: string;
 }
 
 function getInitialSessionFromUrl(): ActiveSession | null {
@@ -36,6 +37,7 @@ function getInitialSessionFromUrl(): ActiveSession | null {
     roomCode: room,
     role,
     hostToken: role === 'host' ? savedHostToken : undefined,
+    playerName: sessionStorage.getItem('buzzdeck_player_name') || undefined,
   };
 }
 
@@ -49,8 +51,10 @@ export default function App() {
     connected,
     reconnecting,
     error: socketError,
+    bannedMessage,
     remainingMs,
     clearError,
+    joinSolo,
     createTeam,
     joinTeam,
     buzz,
@@ -61,12 +65,18 @@ export default function App() {
     setTimer,
     adjustScore,
     removeTeam,
+    togglePlayerMute,
+    banPlayer,
+    unbanPlayer,
+    sendMessageToContestants,
+    clearHostMessages,
     endGame,
     resetGame,
   } = useTriviaRoom(
     session?.roomCode ?? null,
     session?.role ?? 'player',
-    session?.hostToken
+    session?.hostToken,
+    session?.playerName
   );
 
   useEffect(() => {
@@ -107,8 +117,12 @@ export default function App() {
     }
   };
 
-  const handleJoinRoom = async (roomCode: string, role: ClientRole) => {
+  const handleJoinRoom = async (roomCode: string, role: ClientRole, nickname?: string) => {
     setJoinError(null);
+    if (role === 'player' && (!nickname || !nickname.trim())) {
+      setJoinError('Please enter your nickname to join.');
+      return;
+    }
     try {
       const res = await fetch(`/api/rooms/${encodeURIComponent(roomCode)}`);
       if (!res.ok) {
@@ -120,6 +134,7 @@ export default function App() {
         roomCode,
         role,
         hostToken: role === 'host' ? savedHostToken : undefined,
+        playerName: nickname?.trim() || undefined,
       });
     } catch {
       setJoinError('Network error checking room code. Please try again.');
@@ -188,7 +203,7 @@ export default function App() {
           />
           <footer className="border-t border-white/10 py-8">
             <div className="mx-auto flex max-w-[1400px] flex-wrap items-center justify-between gap-4 px-6 text-xs text-slate-500">
-              <span>BuzzDeck · Simple Team Buzzer</span>
+              <span>BuzzDeck · Simple Live Buzzer</span>
               <span>Real-time WebSocket buzzers &amp; leaderboards</span>
             </div>
           </footer>
@@ -202,12 +217,18 @@ export default function App() {
               Room {session.roomCode}
             </p>
             <h1 className="mt-2 font-display text-2xl font-bold text-white">
-              {socketError ? 'Could not connect to room' : 'Connecting to buzzer room...'}
+              {bannedMessage
+                ? 'Banned from Room'
+                : socketError
+                  ? 'Could not connect to room'
+                  : 'Connecting to buzzer room...'}
             </h1>
             <p className="mt-2 text-sm text-slate-400">
-              {socketError
-                ? 'Verify the room code or start a fresh buzzer room from the home screen.'
-                : 'Syncing teams, buzzer state, and live standings.'}
+              {bannedMessage
+                ? bannedMessage
+                : socketError
+                  ? 'Verify the room code or start a fresh buzzer room from the home screen.'
+                  : 'Syncing players, buzzer state, and live standings.'}
             </p>
             <button
               type="button"
@@ -233,6 +254,11 @@ export default function App() {
           onSetTimer={setTimer}
           onAdjustScore={adjustScore}
           onRemoveTeam={removeTeam}
+          onTogglePlayerMute={togglePlayerMute}
+          onBanPlayer={banPlayer}
+          onUnbanPlayer={unbanPlayer}
+          onSendMessage={sendMessageToContestants}
+          onClearMessages={clearHostMessages}
           onEndGame={endGame}
           onResetGame={resetGame}
         />
@@ -244,6 +270,7 @@ export default function App() {
           remainingMs={remainingMs}
           connected={connected}
           reconnecting={reconnecting}
+          onJoinSolo={joinSolo}
           onCreateTeam={createTeam}
           onJoinTeam={joinTeam}
           onBuzz={buzz}

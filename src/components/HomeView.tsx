@@ -10,7 +10,7 @@ export interface CreateRoomPayload {
 
 interface HomeViewProps {
   onCreateRoom: (payload: CreateRoomPayload) => Promise<void>;
-  onJoinRoom: (roomCode: string, role: ClientRole) => Promise<void>;
+  onJoinRoom: (roomCode: string, role: ClientRole, nickname?: string) => Promise<void>;
   creatingRoom: boolean;
   joinError: string | null;
 }
@@ -22,6 +22,10 @@ export const HomeView: React.FC<HomeViewProps> = ({
   joinError,
 }) => {
   const [roomInput, setRoomInput] = useState('');
+  const [nickname, setNickname] = useState(() => {
+    return sessionStorage.getItem('buzzdeck_player_name') || '';
+  });
+  const [localError, setLocalError] = useState<string | null>(null);
   const [joinRole, setJoinRole] = useState<'player' | 'stage'>('player');
   const [joining, setJoining] = useState(false);
   const [heroImgFailed, setHeroImgFailed] = useState(false);
@@ -31,11 +35,20 @@ export const HomeView: React.FC<HomeViewProps> = ({
 
   const handleJoinSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setLocalError(null);
     const cleaned = roomInput.trim().toUpperCase();
+    const cleanNick = nickname.trim();
     if (!cleaned) return;
+    if (joinRole === 'player' && !cleanNick) {
+      setLocalError('Please enter your nickname to join.');
+      return;
+    }
+    if (joinRole === 'player') {
+      sessionStorage.setItem('buzzdeck_player_name', cleanNick);
+    }
     setJoining(true);
     try {
-      await onJoinRoom(cleaned, joinRole);
+      await onJoinRoom(cleaned, joinRole, joinRole === 'player' ? cleanNick : undefined);
     } finally {
       setJoining(false);
     }
@@ -55,13 +68,13 @@ export const HomeView: React.FC<HomeViewProps> = ({
         <div className="flex flex-col justify-between gap-8 lg:col-span-6">
           <div>
             <p className="text-xs font-medium tracking-wide text-amber-400">
-              Simple Live Team Buzzer · Real-Time Leaderboard
+              Simple Live Buzzer · Real-Time Leaderboard
             </p>
             <h1 className="mt-3 font-display text-4xl font-bold leading-[1.08] tracking-tight text-white sm:text-5xl">
-              Simple team buzzers with live scoreboards
+              Simple live buzzers with instant scoreboards
             </h1>
             <p className="mt-4 max-w-xl text-base leading-relaxed text-slate-300">
-              Open a room, set an optional time limit, and let teams buzz in. If they get it right, give them the point—if not, no point.
+              Open a room, set an optional time limit, and let players or teams buzz in. If they get it right, give them the point—if not, no point.
             </p>
           </div>
 
@@ -75,25 +88,33 @@ export const HomeView: React.FC<HomeViewProps> = ({
                   Join a Room
                 </h2>
                 <p className="text-xs text-slate-400">
-                  Enter the 6-character code from the host
+                  {joinRole === 'player'
+                    ? 'Enter the room code and your nickname'
+                    : 'Enter the 6-character code from the host'}
                 </p>
               </div>
 
               <div className="flex items-center gap-1 rounded-lg bg-[#0B101E] p-1">
                 <button
                   type="button"
-                  onClick={() => setJoinRole('player')}
+                  onClick={() => {
+                    setJoinRole('player');
+                    setLocalError(null);
+                  }}
                   className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
                     joinRole === 'player'
                       ? 'bg-slate-800 text-white'
                       : 'text-slate-400 hover:text-slate-200'
                   }`}
                 >
-                  Team Buzzer
+                  Player Buzzer
                 </button>
                 <button
                   type="button"
-                  onClick={() => setJoinRole('stage')}
+                  onClick={() => {
+                    setJoinRole('stage');
+                    setLocalError(null);
+                  }}
                   className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
                     joinRole === 'stage'
                       ? 'bg-slate-800 text-white'
@@ -105,36 +126,66 @@ export const HomeView: React.FC<HomeViewProps> = ({
               </div>
             </div>
 
-            <form onSubmit={handleJoinSubmit} className="mt-4 flex flex-col gap-3 sm:flex-row">
-              <label htmlFor="join-room-code" className="sr-only">
-                Room Code
-              </label>
-              <input
-                id="join-room-code"
-                type="text"
-                value={roomInput}
-                onChange={(e) => setRoomInput(e.target.value.toUpperCase())}
-                maxLength={8}
-                placeholder="Enter room code (e.g. BZ7K4M)"
-                className="flex-1 rounded-lg border border-white/15 bg-[#0B101E] px-4 py-3 font-mono text-sm font-semibold uppercase tracking-widest text-white placeholder:font-sans placeholder:normal-case placeholder:tracking-normal placeholder:text-slate-500 focus:border-amber-400 focus:outline-none"
-              />
-              <button
-                type="submit"
-                disabled={joining || roomInput.trim().length < 4}
-                className="inline-flex items-center justify-center gap-2 rounded-lg bg-amber-500 px-6 py-3 text-sm font-semibold text-slate-950 hover:bg-amber-400 disabled:opacity-40 transition-colors whitespace-nowrap shrink-0"
-              >
-                {joinRole === 'stage' ? (
-                  <Monitor className="h-4 w-4" aria-hidden="true" />
-                ) : (
-                  <Play className="h-4 w-4" aria-hidden="true" />
+            <form onSubmit={handleJoinSubmit} className="mt-4 space-y-3">
+              <div className="flex flex-col gap-3 sm:flex-row">
+                <div className="flex-1">
+                  <label htmlFor="join-room-code" className="sr-only">
+                    Room Code
+                  </label>
+                  <input
+                    id="join-room-code"
+                    type="text"
+                    value={roomInput}
+                    onChange={(e) => setRoomInput(e.target.value.toUpperCase())}
+                    maxLength={8}
+                    placeholder="Room code (e.g. BZ7K4M)"
+                    className="w-full rounded-lg border border-white/15 bg-[#0B101E] px-4 py-3 font-mono text-sm font-semibold uppercase tracking-widest text-white placeholder:font-sans placeholder:normal-case placeholder:tracking-normal placeholder:text-slate-500 focus:border-amber-400 focus:outline-none"
+                  />
+                </div>
+
+                {joinRole === 'player' && (
+                  <div className="flex-1">
+                    <label htmlFor="join-nickname" className="sr-only">
+                      Your Nickname
+                    </label>
+                    <input
+                      id="join-nickname"
+                      type="text"
+                      required
+                      value={nickname}
+                      onChange={(e) => {
+                        setNickname(e.target.value);
+                        if (localError) setLocalError(null);
+                      }}
+                      maxLength={24}
+                      placeholder="Your nickname (required)"
+                      className="w-full rounded-lg border border-white/15 bg-[#0B101E] px-4 py-3 text-sm text-white placeholder:text-slate-500 focus:border-amber-400 focus:outline-none"
+                    />
+                  </div>
                 )}
-                <span>{joining ? 'Connecting...' : joinRole === 'stage' ? 'Open Big Screen' : 'Join Buzzer'}</span>
-              </button>
+
+                <button
+                  type="submit"
+                  disabled={
+                    joining ||
+                    roomInput.trim().length < 4 ||
+                    (joinRole === 'player' && !nickname.trim())
+                  }
+                  className="inline-flex items-center justify-center gap-2 rounded-lg bg-amber-500 px-6 py-3 text-sm font-semibold text-slate-950 hover:bg-amber-400 disabled:opacity-40 transition-colors whitespace-nowrap shrink-0"
+                >
+                  {joinRole === 'stage' ? (
+                    <Monitor className="h-4 w-4" aria-hidden="true" />
+                  ) : (
+                    <Play className="h-4 w-4" aria-hidden="true" />
+                  )}
+                  <span>{joining ? 'Connecting...' : joinRole === 'stage' ? 'Open Big Screen' : 'Join Buzzer'}</span>
+                </button>
+              </div>
             </form>
 
-            {joinError && (
+            {(localError || joinError) && (
               <p role="alert" className="mt-2.5 text-xs font-medium text-rose-400">
-                {joinError}
+                {localError || joinError}
               </p>
             )}
           </div>

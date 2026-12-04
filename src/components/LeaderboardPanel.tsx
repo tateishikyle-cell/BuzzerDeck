@@ -9,6 +9,7 @@ interface LeaderboardPanelProps {
   history: ScoreLogItem[];
   status: BuzzerStatus;
   buzzQueue: BuzzEntry[];
+  playerCount?: number;
   yourTeamId?: string | null;
   isHost?: boolean;
   compact?: boolean;
@@ -21,6 +22,7 @@ export const LeaderboardPanel: React.FC<LeaderboardPanelProps> = ({
   history,
   status,
   buzzQueue,
+  playerCount,
   yourTeamId,
   isHost = false,
   compact = false,
@@ -42,7 +44,9 @@ export const LeaderboardPanel: React.FC<LeaderboardPanelProps> = ({
             Live Leaderboard
           </h2>
           <span className="text-xs text-slate-400 tabular-nums">
-            · {teams.length} {teams.length === 1 ? 'team' : 'teams'}
+            · {playerCount !== undefined
+              ? `${playerCount} ${playerCount === 1 ? 'player' : 'players'}`
+              : `${teams.length} active`}
           </span>
         </div>
 
@@ -76,9 +80,9 @@ export const LeaderboardPanel: React.FC<LeaderboardPanelProps> = ({
         <div className="divide-y divide-white/8">
           {teams.length === 0 ? (
             <div className="px-5 py-10 text-center">
-              <p className="text-sm font-medium text-slate-300">No teams connected yet</p>
+              <p className="text-sm font-medium text-slate-300">No players connected yet</p>
               <p className="mt-1 text-xs text-slate-400">
-                Share the room code or player link to bring teams onto the board.
+                Share the room code or player link to bring players onto the board.
               </p>
             </div>
           ) : (
@@ -169,7 +173,11 @@ export const LeaderboardPanel: React.FC<LeaderboardPanelProps> = ({
                       </div>
                       <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-slate-400">
                         <span className="tabular-nums">
-                          {connectedCount}/{team.members.length} online
+                          {team.isSolo
+                            ? team.members[0]?.connected
+                              ? 'Online'
+                              : 'Offline'
+                            : `${connectedCount}/${team.members.length} online`}
                         </span>
                         {statusText && (
                           <>
